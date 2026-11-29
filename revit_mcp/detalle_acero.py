@@ -73,6 +73,7 @@ def _find_plane(fd, names):
 def build(app, shape, folder):
     """The family `shape` (U_SHAPE / Z_SHAPE) built from the line-based
     detail template and saved in `folder`. Returns the .rfa path."""
+    family_name = NAMES[shape]
     template = os.path.join(app.FamilyTemplatePath, TEMPLATE)
     fd = app.NewFamilyDocument(template)
     fm = fd.FamilyManager
@@ -93,7 +94,9 @@ def build(app, shape, folder):
         # the start leg always to the bar's right side; the end leg the same
         # side (U) or the other (Z: drawn from its top down, the top bend goes
         # left and the bottom one right - the user's sketch)
-        up1 = 1.0 if shape == Z_SHAPE else -1.0
+        # (2026-11-29, the user: FS_ACERO DIAGONAL with both bends to the same side too)
+        up1 = -1.0
+        shape = U_SHAPE if shape == Z_SHAPE else shape  # the same outline; the name stays its own
         # planes: the bar's other face, the legs' inner faces and their tips
         y_bot = _plane(fd, view, u"Cara barra", DB.XYZ(-1, -d, 0), DB.XYZ(L + 1, -d, 0))
         x_in0 = _plane(fd, view, u"Pata inicio cara", DB.XYZ(d, 1, 0), DB.XYZ(d, -1, 0))
@@ -151,7 +154,7 @@ def build(app, shape, folder):
         t.RollBack()
         fd.Close(False)
         raise
-    path = os.path.join(folder, NAMES[shape] + u".rfa")
+    path = os.path.join(folder, family_name + u".rfa")
     opts = DB.SaveAsOptions()
     opts.OverwriteExistingFile = True
     fd.SaveAs(path, opts)
