@@ -37,6 +37,7 @@ from System.Windows.Media import (Color, SolidColorBrush, PathGeometry, PathFigu
 from System.Windows.Shapes import Ellipse, Line, Path, Polygon, Polyline
 
 doc = revit.doc
+ASSET_PARAM = u"ACTIVO"  # the beams' block (instance parameter)
 MM = rs.BAR_DIAMETERS_MM
 TITLE = u"CUADRO DE VIGAS"
 
@@ -127,8 +128,25 @@ class ColumnType(object):
 
     def label(self):
         state = u"con armado" if self.has_steel() else u"SIN ARMADO"
-        return u"{}  ({}, {} col.) - {}".format(self.mark, ct.shape_text(self.polygon) if self.polygon else u"?",
-                                               len(self.columns), state)
+        # the block beside the mark (2026-12-02, the user): the same mark is in every block
+        return u"{}  -  {}  ({}, {} {}) - {}".format(
+            self.mark, self.asset() or u"sin ACTIVO", ct.shape_text(self.polygon) if self.polygon else u"?",
+            len(self.columns), u"viga" if len(self.columns) == 1 else u"vigas", state)
+
+    def asset(self):
+        """The block(s) of its beams: their ACTIVO ("Bloque 03"), else the
+        (B3) of the type's name; u"" when neither says."""
+        found = set()
+        for c in self.columns:
+            p = c.LookupParameter(ASSET_PARAM)
+            value = ((p.AsString() or p.AsValueString() or u"") if p is not None else u"").strip()
+            if value:
+                found.add(value)
+        if not found:
+            block = re.search(r"(B(d+))", self.name)
+            if block:
+                found.add(u"Bloque {:02d}".format(int(block.group(1))))
+        return u" / ".join(sorted(found))
 
 
 def collect_types():
@@ -138,7 +156,7 @@ def collect_types():
               .WhereElementIsNotElementType()):
         by_type.setdefault(c.GetTypeId().IntegerValue, []).append(c)
     found = [ColumnType(doc.GetElement(DB.ElementId(tid)), cols, levels) for tid, cols in by_type.items()]
-    return sorted(found, key=lambda t: ct.natural_key(t.mark))
+    return sorted(found, key=lambda t: (ct.natural_key(t.mark), ct.natural_key(t.asset())))
 
 
 # --- Revit ------------------------------------------------------------------------
