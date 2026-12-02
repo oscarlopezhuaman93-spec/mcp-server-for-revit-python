@@ -402,11 +402,14 @@ def fitted_bars(design, cfg, diameters_mm):
     return out
 
 
-def draw_section(d, item, x0, x1, y0, y1, scale, detail, diameters_mm, column_style=False):
+def draw_section(d, item, x0, x1, y0, y1, scale, detail, diameters_mm, column_style=False,
+                 bars=None, notes_fn=None):
     """column_style (2026-11-27, Cuadro Columnas only): bars against the
-    stirrup and the labels by rows / columns. Off (the default): as it was -
-    Cuadro Vigas draws its sections with this one and keeps its own rules."""
-    """The section drawn true to size at 1:scale, its steel at the chosen
+    stirrup and the labels by rows / columns. bars / notes_fn (2026-12-02,
+    Cuadro Vigas' own rules): the bars as that table draws them and its own
+    notes(item, P, diameters_mm). None given: as it was.
+
+    The section drawn true to size at 1:scale, its steel at the chosen
     detail: HIGH - every bar and stirrup by its outline, bends and hooks
     (as Revit shows rebar at fine detail); MEDIUM - solid colored bars;
     LOW - a line per stirrup, a dot per bar. No dimensions nor labels."""
@@ -454,7 +457,9 @@ def draw_section(d, item, x0, x1, y0, y1, scale, detail, diameters_mm, column_st
                 d.polyline([P(q) for q in bar_strip(a, b, dia)], True, u"BOKI Cuadro Acero Fino")
             else:
                 d.region([[P(q) for q in bar_strip(a, b, dia)]], u"BOKI Cuadro Estribo")
-        for x, y, key in (fitted_bars(design, item.cfg, diameters_mm) if column_style else design["bars"]):
+        if bars is None:
+            bars = fitted_bars(design, item.cfg, diameters_mm) if column_style else design["bars"]
+        for x, y, key in bars:
             px, py = P((x, y))
             r = diameters_mm[key] / 2000.0 * k
             if detail == DETAIL_HIGH:
@@ -467,8 +472,7 @@ def draw_section(d, item, x0, x1, y0, y1, scale, detail, diameters_mm, column_st
     d.text(x0 + 3.0, y1 - 4.0, u"ESC. 1/ {}".format(scale), u"BOKI Cuadro Escala", align=u"left")
     annotate = getattr(d, "annotate", None)
     if callable(annotate) and design:
-        notes = (section_notes(item, P, diameters_mm) if column_style
-                 else section_notes_v1(item, P, diameters_mm))
+        notes = (notes_fn or (section_notes if column_style else section_notes_v1))(item, P, diameters_mm)
         notes["scale"] = scale
         annotate(notes)
 

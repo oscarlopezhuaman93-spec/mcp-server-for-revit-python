@@ -334,17 +334,18 @@ class RevitDrawer(object):
         ttype = self.label_type or self.text_types.get(u"BOKI Cuadro 2mm")
         ttype = self._plain_leader(ttype) if ttype else None
         tid = ttype.Id if ttype else doc.GetDefaultElementTypeId(DB.ElementTypeGroup.TextNoteType)
-        for k, (text, target) in enumerate(notes["labels"]):
-            at = (x1 + 9.0, y0 + 3.0 + k * 7.0)
+        for label in notes["labels"]:  # beam_table.notes: a text per diameter, a leader to each row
             opts = DB.TextNoteOptions(tid)
             opts.HorizontalAlignment = DB.HorizontalTextAlignment.Left
-            note = DB.TextNote.Create(doc, self.view.Id, self.p(*at), text, opts)
-            try:
-                leader = note.AddLeader(DB.TextNoteLeaderTypes.TNLT_STRAIGHT_L)
-                leader.End = self.p(*target)
-                leader.Elbow = self.p(at[0] - 3.0, at[1])
-            except Exception:
-                pass
+            opts.VerticalAlignment = DB.VerticalTextAlignment.Middle
+            note = DB.TextNote.Create(doc, self.view.Id, self.p(*label["at"]), label["text"], opts)
+            for elbow, end in label["leaders"]:
+                try:
+                    leader = note.AddLeader(DB.TextNoteLeaderTypes.TNLT_STRAIGHT_L)
+                    leader.End = self.p(*end)
+                    leader.Elbow = self.p(*elbow) if elbow else leader.Anchor
+                except Exception:
+                    pass
 
     def text(self, x, y, text, kind, rotate=False, align=u"center"):
         ttype = self.text_types.get(kind)
@@ -489,11 +490,14 @@ class CanvasDrawer(object):
             self.line((xd - 1.0, y + 1.0), (xd + 1.0, y - 1.0), style)
         self.text((x0 + x1) / 2.0, yd + 2.5, u"{:.2f}".format((x1 - x0) * k), u"BOKI Cuadro 2mm")
         self.text(xd - 2.5, (y0 + y1) / 2.0, u"{:.2f}".format((y1 - y0) * k), u"BOKI Cuadro 2mm", rotate=True)
-        for n, (text, target) in enumerate(notes["labels"]):
-            at = (x1 + 9.0, y0 + 3.0 + n * 7.0)
-            self.line(target, (at[0] - 3.0, at[1]), style)
-            self.line((at[0] - 3.0, at[1]), (at[0] - 0.5, at[1]), style)
-            self.text(at[0], at[1], text, u"BOKI Cuadro 2mm", align=u"left")
+        for label in notes["labels"]:
+            at = label["at"]
+            for elbow, end in label["leaders"]:
+                if elbow:
+                    self.line(end, elbow, style)
+                self.line(elbow or end, (at[0] - 0.3, at[1]), style)
+            self.text(at[0], at[1], label["text"], u"BOKI Cuadro 2mm", align=u"left")
+
     def text(self, x, y, text, kind, rotate=False, align=u"center"):
         size = TEXTS.get(kind, (2.0, C_TEXT))[0]
         tb = TextBlock()

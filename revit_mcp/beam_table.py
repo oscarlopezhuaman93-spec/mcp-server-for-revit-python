@@ -21,7 +21,10 @@ def split_bars(bars):
 # right; the section row as tall as the tallest section or its labels
 CHAR_W = 0.68  # a character's width per mm of text height (Bahnschrift)
 FIT_MIN_W = 45.0
-LABEL_STEP = 7.0  # the labels stacked on the right (Cuadro Vigas' annotate)
+LABEL_STEP = 5.0  # the least between two labels, one over the other
+LABEL_SIZE = 2.5  # paper mm, the labels' text
+ELBOW, LABEL_AT = 1.1, 4.6  # paper mm right of the section: the leaders' elbow, the text (the user's table)
+ROW_TOL_M = 0.03  # bars this close in height are one row
 
 
 def _tw(text, size):
@@ -29,20 +32,70 @@ def _tw(text, size):
 
 
 def _labels(item, diameters_mm):
-    """The labels the section gets (its own, as section_notes_v1): one per
-    diameter and the stirrup's."""
+    """[(diameter, text)] of the section: one per diameter, the largest first
+    (the stirrups have their own row)."""
     bars = item.design["bars"] if item.design else []
-    out = [u"{}Ø{}".format(sum(1 for b in bars if b[2] == k), k) for k in set(b[2] for b in bars)]
-    if item.design and item.design.get("stirrups"):
-        out.append(u"Est. Ø{}".format((item.cfg.get("EA_Estribo_Borde_Diametro") or u"").strip()))
-    return out
+    keys = sorted(set(b[2] for b in bars), key=lambda k: -diameters_mm.get(k, 0))
+    return [(k, u"{}Ø{}".format(sum(1 for b in bars if b[2] == k), k)) for k in keys]
+
+
+def bars_of(item, diameters_mm):
+    """The bars as drawn: inside the stirrup, against it and in its bends."""
+    return ct.fitted_bars(item.design, item.cfg, diameters_mm) if item.design else []
+
+
+def bar_rows(bars, tol=ROW_TOL_M):
+    """The bars by rows (height), top first, each from left to right."""
+    rows = []
+    for b in sorted(bars, key=lambda q: -q[1]):
+        if rows and abs(rows[-1][0][1] - b[1]) <= tol:
+            rows[-1].append(b)
+        else:
+            rows.append([b])
+    return [sorted(r) for r in rows]
+
+
+def notes(item, P, diameters_mm):
+    """The labels as the user's table (2026-12-02), paper mm: one text per
+    diameter, at mid height of its bars, with a leader to each row that has
+    it - along the row through its bars to the last one, out of the section
+    and to the text. A bar between others of another diameter: straight to
+    it. {"outline", "labels": [{"text", "at" (left, middle), "leaders":
+    [(elbow or None, end)]}]}"""
+    outline = [P(p) for p in item.polygon]
+    right = max(p[0] for p in outline)
+    rows = bar_rows(bars_of(item, diameters_mm))
+    labels = []
+    for key, text in _labels(item, diameters_mm):
+        leaders, heights = [], []
+        for row in rows:
+            mine = [b for b in row if b[2] == key]
+            if not mine:
+                continue
+            end = P(mine[0][:2])
+            heights.append(end[1])
+            if mine[-1] == row[-1]:  # it has the row's last bar: along the row
+                leaders.append(((right + ELBOW, end[1]), end))
+            else:
+                leaders.append((None, P(mine[-1][:2])))
+        labels.append({"text": text, "at": [right + LABEL_AT, (min(heights) + max(heights)) / 2.0], "leaders": leaders})
+    # one under the other when they meet, around where they were
+    labels.sort(key=lambda q: round(q["at"][1], 1))  # stable: the largest diameter on top
+    ys = [q["at"][1] for q in labels]
+    mean = sum(ys) / max(1, len(ys))
+    for i in range(1, len(ys)):
+        ys[i] = max(ys[i], ys[i - 1] + LABEL_STEP)
+    shift = mean - sum(ys) / max(1, len(ys))
+    for q, y in zip(labels, ys):
+        q["at"][1] = y + shift
+    return {"outline": outline, "labels": labels}
 
 
 def fit_width(item, scale, diameters_mm):
     w, _ = ct.section_size_paper(item.polygon, scale)
     labels = _labels(item, diameters_mm)
     # the section is centered: each side as wide as the wider one (the labels)
-    side = max(14.0, 9.0 + max([_tw(t, 2.2) for t in labels] + [0.0]) + 4.0)
+    side = max(14.0, LABEL_AT + max([_tw(t, LABEL_SIZE) for _, t in labels] + [0.0]) + 4.0)
     need = [w + 2.0 * side]
     bars = item.design["bars"] if item.design else []
     diam = (item.cfg.get("EA_Estribo_Borde_Diametro") or u"").strip()
@@ -60,7 +113,7 @@ def fit_section_height(items, scale, diameters_mm):
     h = 6.0
     for it in items:
         _, sh = ct.section_size_paper(it.polygon, scale)
-        h = max(h, sh, 3.0 + LABEL_STEP * len(_labels(it, diameters_mm)))
+        h = max(h, sh, LABEL_STEP * len(_labels(it, diameters_mm)))
     return h + 28.0
 
 
@@ -106,5 +159,6 @@ def draw_table(d, items, title, scale, detail, diameters_mm, fit=True):
         dist = ct.spacing_text(item.cfg.get("EA_Estribo_Borde_Distribucion"))
         d.text(mid, ys[3] + STIRRUP_H / 2.0, (u"Ø {}: {}".format(diam, dist) if dist else u"(sin estribos)"),
                u"BOKI Cuadro 2mm")
-        ct.draw_section(d, item, x, x + w, ys[4], ys[5], scale, detail, diameters_mm)
+        ct.draw_section(d, item, x, x + w, ys[4], ys[5], scale, detail, diameters_mm,
+                        bars=bars_of(item, diameters_mm), notes_fn=notes)
     return total, bottom
