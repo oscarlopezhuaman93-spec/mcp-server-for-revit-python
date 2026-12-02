@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Cuadro de columnas - vista previa"
+        Title="Cuadro de vigas - vista previa"
         Height="860" Width="1500" MinWidth="1000" MinHeight="600"
         WindowStartupLocation="CenterScreen" ResizeMode="CanResizeWithGrip">
     <DockPanel Margin="12">

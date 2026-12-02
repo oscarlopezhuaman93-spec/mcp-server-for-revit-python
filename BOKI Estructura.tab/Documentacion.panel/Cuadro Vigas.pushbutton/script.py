@@ -156,7 +156,7 @@ def collect_types():
               .WhereElementIsNotElementType()):
         by_type.setdefault(c.GetTypeId().IntegerValue, []).append(c)
     found = [ColumnType(doc.GetElement(DB.ElementId(tid)), cols, levels) for tid, cols in by_type.items()]
-    return sorted(found, key=lambda t: (ct.natural_key(t.mark), ct.natural_key(t.asset())))
+    return sorted(found, key=lambda t: (ct.natural_key(t.asset()), ct.natural_key(t.mark)))  # by block, then mark
 
 
 # --- Revit ------------------------------------------------------------------------
