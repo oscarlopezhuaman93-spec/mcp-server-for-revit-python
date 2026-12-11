@@ -260,7 +260,30 @@
             </DockPanel>
 
             <!-- Right: section drawing -->
-            <DockPanel Grid.Column="2">
+            <!-- Right: the plan with its tools, and the elevation the whole height (2026-12-11) -->
+            <Grid Grid.Column="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.3*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                    <DockPanel Grid.Column="1" Margin="10,0,0,0">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,2">
+                            <Button DockPanel.Dock="Right" Content="Ajustar" Width="60" Click="elev_fit_click"/>
+                            <TextBlock Text="ALZADO" FontWeight="Bold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <TextBlock DockPanel.Dock="Left" Text="Columna: " VerticalAlignment="Center"/>
+                            <ComboBox x:Name="cbo_view_column" SelectionChanged="view_column_changed"
+                                      ToolTip="Cual de las columnas de este tipo se ve en el alzado; entre parentesis, lo que toca (viga, losa, zapata)."/>
+                        </DockPanel>
+                        <Border BorderBrush="#FF9A9A9A" BorderThickness="1" Background="White" ClipToBounds="True">
+                            <Canvas x:Name="canvas_elev" Background="White" SizeChanged="elev_resized"
+                                    MouseWheel="elev_wheel" MouseDown="elev_mouse_down" MouseUp="elev_mouse_up"
+                                    MouseMove="elev_mouse_move"/>
+                        </Border>
+                    </DockPanel>
+
+            <DockPanel Grid.Column="0">
                 <TextBlock DockPanel.Dock="Top" x:Name="txt_section" FontWeight="Bold" Margin="0,0,0,4"
                            Text="Seccion: elige un tipo en la lista"/>
                 <!-- Custom stirrup sketch ("Boceto"): tool + the steel it uses -->
@@ -379,12 +402,12 @@
                      left drag orbits. -->
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.35*"/>
                         <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="0"/>
                         <ColumnDefinition Width="0"/>
                     </Grid.ColumnDefinitions>
 
-                    <DockPanel Grid.Column="0" Margin="0,0,8,0">
+                    <DockPanel Grid.Column="0">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,2">
                             <Button DockPanel.Dock="Right" Content="Ajustar" Width="60" Click="plan_fit_click"/>
                             <TextBlock Text="PLANTA" FontWeight="Bold" VerticalAlignment="Center"/>
@@ -394,23 +417,6 @@
                                     MouseLeftButtonDown="canvas_left" MouseRightButtonDown="canvas_right"
                                     MouseMove="canvas_move" SizeChanged="canvas_resized"
                                     MouseWheel="plan_wheel" MouseDown="plan_mouse_down" MouseUp="plan_mouse_up"/>
-                        </Border>
-                    </DockPanel>
-
-                    <DockPanel Grid.Column="1">
-                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,2">
-                            <Button DockPanel.Dock="Right" Content="Ajustar" Width="60" Click="elev_fit_click"/>
-                            <TextBlock Text="ALZADO" FontWeight="Bold" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                            <TextBlock DockPanel.Dock="Left" Text="Columna: " VerticalAlignment="Center"/>
-                            <ComboBox x:Name="cbo_view_column" SelectionChanged="view_column_changed"
-                                      ToolTip="Cual de las columnas de este tipo se ve en el alzado; entre parentesis, lo que toca (viga, losa, zapata)."/>
-                        </DockPanel>
-                        <Border BorderBrush="#FF9A9A9A" BorderThickness="1" Background="White" ClipToBounds="True">
-                            <Canvas x:Name="canvas_elev" Background="White" SizeChanged="elev_resized"
-                                    MouseWheel="elev_wheel" MouseDown="elev_mouse_down" MouseUp="elev_mouse_up"
-                                    MouseMove="elev_mouse_move"/>
                         </Border>
                     </DockPanel>
 
@@ -431,6 +437,7 @@
                     </DockPanel>
                 </Grid>
             </DockPanel>
+            </Grid>
 
             <!-- Right: rebar shape browser, always shown -->
             <GroupBox Grid.Column="3" x:Name="box_shapes" Visibility="Collapsed" Header="Formas de armadura" Margin="10,0,0,0" Padding="4">
