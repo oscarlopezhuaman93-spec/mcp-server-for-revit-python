@@ -416,6 +416,126 @@ class AceroWindow(forms.WPFWindow):
             self._select_type(active)
         self._row_heights = [row.Height for row in self.grid_stirrups.RowDefinitions]
         self._show_tab(self.tab_steel.SelectedIndex == 1)
+        self._fill_nav()  # the side menu (2026-12-11)
+
+    # -- side menu (2026-12-11): each item opens its settings; the 3D view is off.
+    # Only the window changes: each item picks the old tab (0 stirrups, 1 bars)
+    # and which of its settings show; rules and generation are the same.
+    NAV = [(u"Configuración", "cfg", 0), (u"Acero longitudinal", "long", 1), (u"Empalmes", "splice", 1),
+           (u"Estribos", "stir", 0), (u"Izaje", "izaje", 0)]
+    NAV_ROWS = {"cfg": (8,), "stir": (0, 1, 2, 3, 9), "izaje": (4, 5, 6, 7)}  # rows of grid_stirrups
+    _nav_section = 3
+
+    def _nav_icon(self, key):
+        from System.Windows.Shapes import Rectangle
+        c = Canvas()
+        c.Width, c.Height = 26, 22
+        blue, green, orange = brush(45, 140, 240), brush(29, 158, 117), brush(216, 90, 48)
+
+        def rect(x, y, w, h, stroke, r=0, dash=False):
+            r_ = Rectangle()
+            r_.Width, r_.Height, r_.Stroke, r_.StrokeThickness = w, h, stroke, 1.7
+            r_.RadiusX = r_.RadiusY = r
+            if dash:
+                r_.StrokeDashArray = DoubleCollection([2.0, 1.5])
+            Canvas.SetLeft(r_, x)
+            Canvas.SetTop(r_, y)
+            c.Children.Add(r_)
+
+        def line(x1, y1, x2, y2, stroke, t=2.0):
+            ln = Line()
+            ln.X1, ln.Y1, ln.X2, ln.Y2, ln.Stroke, ln.StrokeThickness = x1, y1, x2, y2, stroke, t
+            ln.StrokeStartLineCap = ln.StrokeEndLineCap = PenLineCap.Round
+            c.Children.Add(ln)
+
+        def dot(x, y, d, fill):
+            e = Ellipse()
+            e.Width = e.Height = d
+            e.Fill = fill
+            Canvas.SetLeft(e, x - d / 2.0)
+            Canvas.SetTop(e, y - d / 2.0)
+            c.Children.Add(e)
+        if key == "cfg":
+            e = Ellipse()
+            e.Width = e.Height = 15
+            e.Stroke, e.StrokeThickness = blue, 2.0
+            Canvas.SetLeft(e, 5.5)
+            Canvas.SetTop(e, 3.5)
+            c.Children.Add(e)
+            for x1, y1, x2, y2 in ((13, 0.5, 13, 3.5), (13, 18.5, 13, 21.5), (2, 11, 5, 11), (21, 11, 24, 11)):
+                line(x1, y1, x2, y2, blue, 2.4)
+            dot(13, 11, 5, blue)
+        elif key == "long":
+            for x in (7, 13, 19):
+                line(x, 2, x, 20, orange, 2.4)
+            line(7, 20, 3, 20, orange, 2.4)
+            line(19, 20, 23, 20, orange, 2.4)
+        elif key == "splice":
+            line(10, 2, 10, 15, orange, 2.4)
+            line(15, 8, 15, 21, orange, 2.4)
+            rect(7, 7, 11, 9, blue, 2, True)
+        elif key == "stir":
+            rect(4, 2, 18, 18, green, 3)
+            for x, y in ((8, 6), (18, 6), (8, 16), (18, 16)):
+                dot(x, y, 3.6, orange)
+        else:  # izaje: stirrups low on the column, an arrow up
+            rect(9, 1, 8, 20, blue)
+            for y in (13, 16, 19):
+                line(7, y, 19, y, green, 1.6)
+            line(22, 13, 22, 3, blue, 1.6)
+            line(22, 3, 20, 6, blue, 1.6)
+            line(22, 3, 24, 6, blue, 1.6)
+        return c
+
+    def _fill_nav(self):
+        for name, key, _ in self.NAV:
+            row = StackPanel()
+            row.Orientation = Orientation.Horizontal
+            row.Margin = Thickness(2, 7, 2, 7)
+            row.Children.Add(self._nav_icon(key))
+            tb = TextBlock()
+            tb.Text = u"  " + name
+            tb.FontWeight = FontWeights.Bold
+            tb.FontSize = 12.5
+            tb.VerticalAlignment = VerticalAlignment.Center
+            row.Children.Add(tb)
+            item = ListBoxItem()
+            item.Content = row
+            item.Tag = key
+            self.list_nav.Items.Add(item)
+        start = AceroWindow._nav_section
+        self.list_nav.SelectedIndex = start if 0 <= start < len(self.NAV) else 3
+
+    def nav_changed(self, sender, args):
+        k = self.list_nav.SelectedIndex
+        if k < 0:
+            return
+        AceroWindow._nav_section = k  # the next opening starts here (this session)
+        name, key, tab = self.NAV[k]
+        self.txt_section_title.Text = name.upper()
+        if self.tab_steel.SelectedIndex != tab:
+            self.tab_steel.SelectedIndex = tab  # tab_changed -> _show_tab
+        else:
+            self._show_tab(tab == 1)
+        if tab == 1:
+            self.exp_bars.Visibility = Visibility.Visible if key == "long" else Visibility.Collapsed
+            self.exp_splice.Visibility = Visibility.Visible if key == "splice" else Visibility.Collapsed
+            self.exp_bars.Header = u"Barras verticales, patas y anclaje"
+            self.exp_splice.Header = u"Empalme de barras longitudinales"
+            return
+        rows = self.NAV_ROWS[key]
+        for child in self.grid_stirrups.Children:
+            r = Grid.GetRow(child)
+            if r >= 10:
+                continue  # the save button: shown by the code that needs it
+            child.Visibility = Visibility.Visible if r in rows else Visibility.Collapsed
+        for i, row in enumerate(self.grid_stirrups.RowDefinitions):
+            if i < 10:
+                row.Height = self._row_heights[i] if i in rows else GridLength(0)
+        self.exp_stirrups.Visibility = Visibility.Visible
+        self.exp_stirrups.Header = {"cfg": u"Recubrimiento", "stir": u"Estribos de confinamiento y borde",
+                                    "izaje": u"Estribos de izaje"}[key]
+        self.exp_stirrups.IsExpanded = True
 
     def tab_changed(self, sender, args):
         if args.OriginalSource is self.tab_steel and hasattr(self, "_row_heights"):

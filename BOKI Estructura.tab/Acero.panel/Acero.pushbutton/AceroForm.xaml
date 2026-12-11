@@ -35,7 +35,7 @@
     <DockPanel Margin="12">
         <!-- Two tabs over the same window: what the left panel and the sketch
              tools show (the generation makes everything at once) -->
-        <TabControl DockPanel.Dock="Top" x:Name="tab_steel" Margin="0,0,0,8" SelectionChanged="tab_changed"
+        <TabControl DockPanel.Dock="Top" x:Name="tab_steel" Visibility="Collapsed" Margin="0,0,0,8" SelectionChanged="tab_changed"
                     Background="Transparent" BorderThickness="0,1,0,0">
             <TabItem Header="Estribos" Padding="12,4" FontWeight="Bold"/>
             <TabItem Header="Acero longitudinal" Padding="12,4" FontWeight="Bold"/>
@@ -54,24 +54,24 @@
 
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="370"/>
+                <ColumnDefinition Width="190"/>
+                <ColumnDefinition Width="360"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition x:Name="col_shapes" Width="0"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Left: types + configuration -->
-            <DockPanel Grid.Column="0" Margin="0,0,10,0">
-                <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,6"
-                           Text="1. Marca los tipos a configurar (o selecciona columnas en el modelo)."/>
-                <Button DockPanel.Dock="Top" x:Name="button_pick" Content="SELECCIONAR COLUMNAS" Height="34"
-                        FontWeight="Bold" Click="pick_click"/>
-                <TextBlock DockPanel.Dock="Top" x:Name="txt_picked" Foreground="Gray" HorizontalAlignment="Center"
-                           Margin="0,4,0,6" Text="No hay columnas seleccionadas en el modelo."/>
-                <CheckBox DockPanel.Dock="Top" x:Name="chk_all" Content="Seleccionar todo" Margin="0,0,0,4"
-                          Click="all_click"/>
+            <!-- Side menu (icons): each item opens its settings (2026-12-11) -->
+            <Border Grid.Column="0" Background="White" BorderBrush="#FFD0D7DF" BorderThickness="1" Margin="0,0,10,0">
+                <ListBox x:Name="list_nav" BorderThickness="0" SelectionChanged="nav_changed"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+            </Border>
+            <!-- Left: settings of the open section + types -->
+            <DockPanel Grid.Column="1" Margin="0,0,10,0">
+                <TextBlock DockPanel.Dock="Top" x:Name="txt_section_title" FontSize="15" FontWeight="Bold"
+                           Foreground="#FF16324F" Margin="0,0,0,6" Text="ESTRIBOS"/>
 
                 <!-- Lap splices of the longitudinal bars (settings kept per user) -->
-                <Expander DockPanel.Dock="Bottom" x:Name="exp_splice" Header="4. Empalme de barras longitudinales" Margin="0,8,0,0">
+                <Expander DockPanel.Dock="Top" x:Name="exp_splice" Header="4. Empalme de barras longitudinales" Margin="0,8,0,0">
                     <StackPanel Margin="6,4,6,4">
                         <CheckBox x:Name="chk_splice" Click="splice_changed"
                                   Content="Barras continuas en columnas apiladas, con empalme"
@@ -88,7 +88,7 @@
                 </Expander>
 
                 <!-- Vertical bars: four diameters (drawing tool) and their Revit bar type -->
-                <Expander DockPanel.Dock="Bottom" x:Name="exp_bars" Header="3. Configuraci&#243;n de barra vertical" Margin="0,8,0,0" Padding="6,4,6,6" IsExpanded="False">
+                <Expander DockPanel.Dock="Top" x:Name="exp_bars" Header="3. Configuraci&#243;n de barra vertical" Margin="0,8,0,0" Padding="6,4,6,6" IsExpanded="False">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="34"/>
@@ -150,7 +150,7 @@
                         <TextBlock Grid.Row="5" Grid.ColumnSpan="2" Text="Anclaje (m):" VerticalAlignment="Center"/>
                         <TextBox Grid.Row="5" Grid.Column="2" x:Name="txt_anchor" Margin="4,0,0,0" VerticalAlignment="Center" TextChanged="config_changed"
                                  ToolTip="Cu&#225;nto baja la barra dentro de la zapata, cimiento o losa de cimentaci&#243;n. Vac&#237;o: hasta la malla del fondo. Tambi&#233;n se edita con un clic en la cota del alzado."/>
-                        <TextBlock Grid.Row="6" Grid.ColumnSpan="2" Text="Pata abajo:" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="6" Grid.ColumnSpan="2" Text="Pata abajo:" VerticalAlignment="Center" Visibility="Collapsed"/>
                         <ComboBox Grid.Row="6" Grid.Column="2" x:Name="cbo_dir_bot" Margin="4,0,0,0" VerticalAlignment="Center" SelectionChanged="config_changed"
                                   ToolTip="Hacia d&#243;nde apunta la pata de abajo: afuera o adentro de la columna."/>
                         <CheckBox Grid.Row="5" Grid.Column="3" Grid.ColumnSpan="2" Grid.RowSpan="2" x:Name="chk_slope_top" Margin="6,0,0,0"
@@ -158,13 +158,13 @@
                                   ToolTip="Si sobre la columna hay una viga inclinada (techo): la barra sube hasta la cara superior de la viga y la pata se dobla a lo largo de la viga. En una columna de cumbrera, cada barra se dobla hacia el agua de su lado. Largo: la pata sup.">
                             <TextBlock Text="Pata sup. siguiendo la viga inclinada" TextWrapping="Wrap" FontSize="10"/>
                         </CheckBox>
-                        <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Text="Pata arriba:" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="7" Grid.ColumnSpan="2" Text="Pata arriba:" VerticalAlignment="Center" Visibility="Collapsed"/>
                         <ComboBox Grid.Row="7" Grid.Column="2" x:Name="cbo_dir_top" Margin="4,0,0,0" VerticalAlignment="Center" SelectionChanged="config_changed"
                                   ToolTip="Hacia d&#243;nde apunta la pata de arriba: adentro de la columna o afuera, dentro de la viga o losa."/>
                     </Grid>
                 </Expander>
 
-                <Expander DockPanel.Dock="Bottom" x:Name="exp_stirrups" Header="2. Configuraci&#243;n de estribos" Margin="0,8,0,0" Padding="6,4,6,6" IsExpanded="True">
+                <Expander DockPanel.Dock="Top" x:Name="exp_stirrups" Header="2. Configuraci&#243;n de estribos" Margin="0,8,0,0" Padding="6,4,6,6" IsExpanded="True">
                     <Grid x:Name="grid_stirrups">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="170"/>
@@ -243,12 +243,24 @@
                 </Expander>
 
 
+                <Border DockPanel.Dock="Top" BorderBrush="#FFD0D7DF" BorderThickness="0,1,0,0" Margin="0,10,0,6" Padding="0,6,0,0">
+                    <TextBlock Text="TIPOS DE COLUMNA" FontWeight="Bold" Foreground="#FF16324F"
+                               ToolTip="Marca los tipos a configurar (o selecciona columnas en el modelo)."/>
+                </Border>
+                <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,6"
+                           Text="1. Marca los tipos a configurar (o selecciona columnas en el modelo)."/>
+                <Button DockPanel.Dock="Top" x:Name="button_pick" Content="SELECCIONAR COLUMNAS" Height="34"
+                        FontWeight="Bold" Click="pick_click"/>
+                <TextBlock DockPanel.Dock="Top" x:Name="txt_picked" Foreground="Gray" HorizontalAlignment="Center"
+                           Margin="0,4,0,6" Text="No hay columnas seleccionadas en el modelo."/>
+                <CheckBox DockPanel.Dock="Top" x:Name="chk_all" Content="Seleccionar todo" Margin="0,0,0,4"
+                          Click="all_click"/>
                 <ListBox x:Name="list_types" SelectionMode="Single" SelectionChanged="type_selected"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
             </DockPanel>
 
             <!-- Right: section drawing -->
-            <DockPanel Grid.Column="1">
+            <DockPanel Grid.Column="2">
                 <TextBlock DockPanel.Dock="Top" x:Name="txt_section" FontWeight="Bold" Margin="0,0,0,4"
                            Text="Seccion: elige un tipo en la lista"/>
                 <!-- Custom stirrup sketch ("Boceto"): tool + the steel it uses -->
@@ -367,15 +379,12 @@
                      left drag orbits. -->
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1.15*"/>
+                        <ColumnDefinition Width="1.35*"/>
                         <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="0"/>
                     </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
 
-                    <DockPanel Grid.Column="1" Grid.Row="1">
+                    <DockPanel Grid.Column="0" Margin="0,0,8,0">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,2">
                             <Button DockPanel.Dock="Right" Content="Ajustar" Width="60" Click="plan_fit_click"/>
                             <TextBlock Text="PLANTA" FontWeight="Bold" VerticalAlignment="Center"/>
@@ -388,10 +397,15 @@
                         </Border>
                     </DockPanel>
 
-                    <DockPanel Grid.Column="1" Grid.Row="0" Margin="0,0,0,6">
+                    <DockPanel Grid.Column="1">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,2">
                             <Button DockPanel.Dock="Right" Content="Ajustar" Width="60" Click="elev_fit_click"/>
                             <TextBlock Text="ALZADO" FontWeight="Bold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <TextBlock DockPanel.Dock="Left" Text="Columna: " VerticalAlignment="Center"/>
+                            <ComboBox x:Name="cbo_view_column" SelectionChanged="view_column_changed"
+                                      ToolTip="Cual de las columnas de este tipo se ve en el alzado; entre parentesis, lo que toca (viga, losa, zapata)."/>
                         </DockPanel>
                         <Border BorderBrush="#FF9A9A9A" BorderThickness="1" Background="White" ClipToBounds="True">
                             <Canvas x:Name="canvas_elev" Background="White" SizeChanged="elev_resized"
@@ -400,18 +414,13 @@
                         </Border>
                     </DockPanel>
 
-                    <DockPanel Grid.Column="0" Grid.RowSpan="2" Margin="0,0,6,0">
+                    <DockPanel Grid.Column="2" Visibility="Collapsed">
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,2">
                             <Button DockPanel.Dock="Right" Content="Ajustar" Width="60" Click="view3d_fit_click"/>
                             <ComboBox DockPanel.Dock="Right" x:Name="cbo_detail" Width="80" Margin="0,0,6,0"
                                       SelectionChanged="detail_changed"/>
                             <TextBlock DockPanel.Dock="Right" Text="Nivel de detalle: " VerticalAlignment="Center"/>
                             <TextBlock Text="VISTA 3D" FontWeight="Bold" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                            <TextBlock DockPanel.Dock="Left" Text="Columna: " VerticalAlignment="Center"/>
-                            <ComboBox x:Name="cbo_view_column" SelectionChanged="view_column_changed"
-                                      ToolTip="Cual de las columnas de este tipo se ve en la vista 3D y el alzado; entre parentesis, lo que toca (viga, losa, zapata)."/>
                         </DockPanel>
                         <Border x:Name="border3d" BorderBrush="#FF9A9A9A" BorderThickness="1" Background="White"
                                 ClipToBounds="True"
@@ -424,7 +433,7 @@
             </DockPanel>
 
             <!-- Right: rebar shape browser, always shown -->
-            <GroupBox Grid.Column="2" x:Name="box_shapes" Visibility="Collapsed" Header="Formas de armadura" Margin="10,0,0,0" Padding="4">
+            <GroupBox Grid.Column="3" x:Name="box_shapes" Visibility="Collapsed" Header="Formas de armadura" Margin="10,0,0,0" Padding="4">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                         <TextBlock Text="Buscar: " VerticalAlignment="Center"/>
