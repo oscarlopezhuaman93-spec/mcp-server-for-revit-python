@@ -1364,7 +1364,8 @@ def bar_ends(doc, column_spec, key, x, y, section, bottom_column, top_column):
         half_b, half_h = (max(xs) - min(xs)) / 2.0, (max(ys) - min(ys)) / 2.0
         z_leg = top_section.z_top - need / FT
         ends["dir_top"] = leg_toward_concrete(doc, top_section, top_column, x, y, half_b, half_h,
-                                              ends["leg_top"], z_leg, axis=ends.get("dir_bottom"))
+                                              ends["leg_top"], z_leg, axis=ends.get("dir_bottom"),
+                                              concrete=TOP_LEG_CONCRETE)
     return _level_leg_checked(doc, column_spec, key, x, y, section, top_column, ends)
 
 
@@ -1405,7 +1406,7 @@ def _lowered_under_top(doc, column_spec, key, x, y, section, top_column, ends):
             ys = [p[1] for p in section.polygon_m]
             ends["dir_top"] = leg_toward_concrete(
                 doc, top_section, top_column, x, y, (max(xs) - min(xs)) / 2.0, (max(ys) - min(ys)) / 2.0,
-                ends["leg_top"], z0, axis=ends.get("dir_bottom"))
+                ends["leg_top"], z0, axis=ends.get("dir_bottom"), concrete=TOP_LEG_CONCRETE)
             return _lowered_under_top(doc, column_spec, key, x, y, section, top_column, ends)
         if top is not None:
             samples.append((leg * t, pz, top))
@@ -1585,7 +1586,7 @@ def _bar_ends(doc, column_spec, key, x, y, section, bottom_column, top_column):
                     ends["rise_top"] = 0.0
                     ends["dir_top"] = leg_toward_concrete(
                         doc, top_section, top_column, x, y, half_b, half_h, leg,
-                        top_section.z_top - drop / FT, axis=b)
+                        top_section.z_top - drop / FT, axis=b, concrete=TOP_LEG_CONCRETE)
             return ends
     bot =((section, bottom_column, ends["leg_bottom"], section.z_bottom - (ends["anchor"] - d) / FT)
            if "leg_bottom" in ends else None)
@@ -1614,25 +1615,33 @@ def leg_pair(doc, x, y, half_b, half_h, bot, top):
         # plane holds both legs: never a top leg bent out of the concrete
         # (a columneta's bars left facing each other)
         b_fits = leg_toward_concrete(doc, bot[0], bot[1], x, y, half_b, half_h, bot[2], bot[3], all_fits=True)
-        t_fits = leg_toward_concrete(doc, top[0], top[1], x, y, half_b, half_h, top[2], top[3], all_fits=True)
+        t_fits = leg_toward_concrete(doc, top[0], top[1], x, y, half_b, half_h, top[2], top[3], all_fits=True,
+                                     concrete=TOP_LEG_CONCRETE)
         for b in b_fits:
             same = [t for t in t_fits if _parallel(t, b)]
             if same:
                 return b, same[0]
         b = leg_toward_concrete(doc, bot[0], bot[1], x, y, half_b, half_h, bot[2], bot[3])
-        return b, leg_toward_concrete(doc, top[0], top[1], x, y, half_b, half_h, top[2], top[3], axis=b)
+        return b, leg_toward_concrete(doc, top[0], top[1], x, y, half_b, half_h, top[2], top[3], axis=b,
+                                      concrete=TOP_LEG_CONCRETE)
     if bot:
         return leg_toward_concrete(doc, bot[0], bot[1], x, y, half_b, half_h, bot[2], bot[3]), None
     if top:
-        return None, leg_toward_concrete(doc, top[0], top[1], x, y, half_b, half_h, top[2], top[3])
+        return None, leg_toward_concrete(doc, top[0], top[1], x, y, half_b, half_h, top[2], top[3],
+                                         concrete=TOP_LEG_CONCRETE)
     return None, None
 
 
 LEG_CONCRETE = (DB.BuiltInCategory.OST_StructuralFoundation, DB.BuiltInCategory.OST_Floors,
                 DB.BuiltInCategory.OST_StructuralFraming, DB.BuiltInCategory.OST_Walls)
+# The top leg goes out only into a beam that bears on the column; with no beam
+# there it stays in the column (inward, or no leg when "Pata sup." is empty).
+# Slabs and walls no longer take it (2026-12-11, the user).
+TOP_LEG_CONCRETE = (DB.BuiltInCategory.OST_StructuralFraming,)
 
 
-def leg_toward_concrete(doc, section, column, x, y, half_b, half_h, leg, z_world, axis=None, all_fits=False):
+def leg_toward_concrete(doc, section, column, x, y, half_b, half_h, leg, z_world, axis=None, all_fits=False,
+                        concrete=LEG_CONCRETE):
     """The rule agreed with the user (2026-11-03): a bar's end leg never
     leaves the concrete. The whole leg - its middle, its tip and the tip
     plus the cover (spec.leg_samples) - must lie in the column itself or in
@@ -1650,7 +1659,7 @@ def leg_toward_concrete(doc, section, column, x, y, half_b, half_h, leg, z_world
     centre = section.point_m(x, y, z_world)
     outline = DB.Outline(DB.XYZ(centre.X - reach, centre.Y - reach, centre.Z - 0.05 / FT),
                          DB.XYZ(centre.X + reach, centre.Y + reach, centre.Z + 0.05 / FT))
-    cats = List[DB.BuiltInCategory](list(LEG_CONCRETE) + [DB.BuiltInCategory.OST_StructuralColumns])
+    cats = List[DB.BuiltInCategory](list(concrete) + [DB.BuiltInCategory.OST_StructuralColumns])
     solids = []  # the concrete around the bar end, read once
     for e in (DB.FilteredElementCollector(doc).WherePasses(DB.ElementMulticategoryFilter(cats))
               .WhereElementIsNotElementType().WherePasses(DB.BoundingBoxIntersectsFilter(outline))):
