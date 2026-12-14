@@ -40,7 +40,7 @@ reload(rf)
 
 from pyrevit import revit, DB, forms, script
 from System.Windows import GridLength, TextWrapping, Visibility
-from System.Windows.Controls import Dock, DockPanel, Expander, GroupBox
+from System.Windows.Controls import Dock, DockPanel, Expander, Grid, GroupBox
 from Autodesk.Revit.Exceptions import OperationCanceledException
 from Autodesk.Revit.UI.Selection import ISelectionFilter, ObjectType
 from System.Collections.Generic import List
@@ -437,6 +437,134 @@ class AceroWindow(forms.WPFWindow):
         active = state.active if state.active in self.by_id else (types[0].id if types else None)
         if active is not None:
             self._select_type(active)
+        self._row_heights = [row.Height for row in self.grid_stirrups.RowDefinitions]
+        self._fill_nav()  # the side menu (2026-12-13)
+
+    # -- side menu (2026-12-13): each item opens only its settings; the 3D
+    # view is off. Only the window changes: rules and generation are the same.
+    NAV = [(u"Configuración", "cfg"), (u"Malla", "mesh"), (u"Acero vertical", "vert"),
+           (u"Horizontales", "hz"), (u"Empalmes", "splice"), (u"Estribos", "stir"), (u"Izaje", "izaje")]
+    NAV_ROWS = {"cfg": (8,), "stir": (0, 1, 2, 3, 9), "izaje": (4, 5, 6, 7)}  # rows of grid_stirrups
+    NAV_TITLE = {"cfg": u"Recubrimiento", "stir": u"Estribos de confinamiento y borde", "izaje": u"Estribos de izaje"}
+    _nav_section = 1
+
+    def _nav_icon(self, key):
+        from System.Windows.Shapes import Rectangle
+        from System.Windows.Media import PenLineCap
+        c = Canvas()
+        c.Width, c.Height = 26, 22
+        blue, green, orange = brush(45, 140, 240), brush(29, 158, 117), brush(216, 90, 48)
+
+        def rect(x, y, w, h, stroke, r=0, dash=False):
+            r_ = Rectangle()
+            r_.Width, r_.Height, r_.Stroke, r_.StrokeThickness = w, h, stroke, 1.7
+            r_.RadiusX = r_.RadiusY = r
+            if dash:
+                r_.StrokeDashArray = DoubleCollection([2.0, 1.5])
+            Canvas.SetLeft(r_, x)
+            Canvas.SetTop(r_, y)
+            c.Children.Add(r_)
+
+        def line(x1, y1, x2, y2, stroke, t=2.0):
+            ln = Line()
+            ln.X1, ln.Y1, ln.X2, ln.Y2, ln.Stroke, ln.StrokeThickness = x1, y1, x2, y2, stroke, t
+            ln.StrokeStartLineCap = ln.StrokeEndLineCap = PenLineCap.Round
+            c.Children.Add(ln)
+
+        def dot(x, y, d, fill):
+            e = Ellipse()
+            e.Width = e.Height = d
+            e.Fill = fill
+            Canvas.SetLeft(e, x - d / 2.0)
+            Canvas.SetTop(e, y - d / 2.0)
+            c.Children.Add(e)
+        if key == "cfg":
+            e = Ellipse()
+            e.Width = e.Height = 15
+            e.Stroke, e.StrokeThickness = blue, 2.0
+            Canvas.SetLeft(e, 5.5)
+            Canvas.SetTop(e, 3.5)
+            c.Children.Add(e)
+            for x1, y1, x2, y2 in ((13, 0.5, 13, 3.5), (13, 18.5, 13, 21.5), (2, 11, 5, 11), (21, 11, 24, 11)):
+                line(x1, y1, x2, y2, blue, 2.4)
+            dot(13, 11, 5, blue)
+        elif key == "mesh":
+            rect(2, 2, 22, 18, blue)
+            for x in (8, 13, 18):
+                line(x, 3, x, 19, blue, 1.3)
+            for y in (7, 11, 15):
+                line(3, y, 23, y, blue, 1.3)
+        elif key == "vert":
+            for x in (7, 13, 19):
+                line(x, 2, x, 20, orange, 2.4)
+            line(7, 20, 3, 20, orange, 2.4)
+            line(19, 20, 23, 20, orange, 2.4)
+        elif key == "hz":
+            for y in (5, 11, 17):
+                line(3, y, 23, y, orange, 2.4)
+            line(3, 5, 3, 8, orange, 2.0)
+            line(23, 17, 23, 14, orange, 2.0)
+        elif key == "splice":
+            line(10, 2, 10, 15, orange, 2.4)
+            line(15, 8, 15, 21, orange, 2.4)
+            rect(7, 7, 11, 9, blue, 2, True)
+        elif key == "stir":
+            rect(4, 2, 18, 18, green, 3)
+            for x, y in ((8, 6), (18, 6), (8, 16), (18, 16)):
+                dot(x, y, 3.6, orange)
+        else:  # izaje
+            rect(9, 1, 8, 20, blue)
+            for y in (13, 16, 19):
+                line(7, y, 19, y, green, 1.6)
+            line(22, 13, 22, 3, blue, 1.6)
+            line(22, 3, 20, 6, blue, 1.6)
+            line(22, 3, 24, 6, blue, 1.6)
+        return c
+
+    def _fill_nav(self):
+        for name, key in self.NAV:
+            row = StackPanel()
+            row.Orientation = Orientation.Horizontal
+            row.Margin = Thickness(2, 7, 2, 7)
+            row.Children.Add(self._nav_icon(key))
+            tb = TextBlock()
+            tb.Text = u"  " + name
+            tb.FontWeight = FontWeights.Bold
+            tb.FontSize = 12.5
+            tb.VerticalAlignment = VerticalAlignment.Center
+            row.Children.Add(tb)
+            item = ListBoxItem()
+            item.Content = row
+            item.Tag = key
+            self.list_nav.Items.Add(item)
+        start = AceroWindow._nav_section
+        self.list_nav.SelectedIndex = start if 0 <= start < len(self.NAV) else 1
+
+    def nav_changed(self, sender, args):
+        k = self.list_nav.SelectedIndex
+        if k < 0:
+            return
+        AceroWindow._nav_section = k
+        name, key = self.NAV[k]
+        self.txt_section_title.Text = name.upper()
+        shown = {"mesh": self.exp_mesh, "vert": self.exp_bars, "hz": self.exp_hz, "splice": self.exp_splice}
+        for nav_key, exp in shown.items():
+            exp.Visibility = Visibility.Visible if key == nav_key else Visibility.Collapsed
+            exp.IsExpanded = True
+        rows = self.NAV_ROWS.get(key)
+        self.exp_stirrups.Visibility = Visibility.Visible if rows else Visibility.Collapsed
+        if not rows:
+            return
+        self.exp_stirrups.Header = self.NAV_TITLE[key]
+        self.exp_stirrups.IsExpanded = True
+        for child in self.grid_stirrups.Children:
+            r = Grid.GetRow(child)
+            if r >= 10:
+                continue  # the save button: shown by the code that needs it
+            child.Visibility = Visibility.Visible if r in rows else Visibility.Collapsed
+        for i, row in enumerate(self.grid_stirrups.RowDefinitions):
+            if i < 10:
+                row.Height = self._row_heights[i] if i in rows else GridLength(0)
 
     # -- type list ---------------------------------------------------------
     def _compact_list(self):
