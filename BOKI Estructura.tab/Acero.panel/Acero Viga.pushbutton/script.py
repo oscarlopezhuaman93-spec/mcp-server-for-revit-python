@@ -118,6 +118,35 @@ def save_bar_rules(rules):
         pass
 
 
+def _face_bars(bars, key, top, n):
+    """`bars` with the `key` ones on one face (top: y > 0) laid out again as
+    `n`, evenly: across the whole face when they hold its ends (the corners),
+    else in the gap between the other bars. None: no bar on that face."""
+    face = [b for b in bars if (b[1] > 0) == top]
+    if not face:
+        return None
+    mine = [b for b in face if b[2] == key]
+    others = [b for b in face if b[2] != key]
+    xs = [b[0] for b in face]
+    lo, hi = min(xs), max(xs)
+    if mine:
+        y = mine[0][1]
+    else:
+        y = max(b[1] for b in face) if top else min(b[1] for b in face)
+    corners = bool(mine) and (min(b[0] for b in mine) <= lo + 1e-6 and max(b[0] for b in mine) >= hi - 1e-6)
+    keep = [b for b in bars if not ((b[1] > 0) == top and b[2] == key)]
+    if corners or not others:
+        if n == 1:
+            pos = [(lo + hi) / 2.0]
+        else:
+            pos = [lo + (hi - lo) * i / float(n - 1) for i in range(n)] if n else []
+    else:
+        ox = sorted(b[0] for b in others)
+        a, b_ = ox[0], ox[-1]
+        pos = [a + (b_ - a) * (i + 1) / float(n + 1) for i in range(n)]
+    return keep + [(x, y, key) for x in pos]
+
+
 def save_bar_slots(keys):
     """Remember the four diameters (inches written 'pulg': no quotes in the
     settings file)."""
@@ -1682,7 +1711,38 @@ class AceroWindow(forms.WPFWindow):
         bars = self.design.get("bars") or [] if hasattr(self, "design") else []
         top = sum(1 for _, y, k in bars if k == key and y > 0)
         bot = sum(1 for _, y, k in bars if k == key and y <= 0)
-        self.txt_rule_count.Text = u"Sup {} · Inf {}".format(top, bot)
+        for box, n in ((self.tb_rule_top, top), (self.tb_rule_bot, bot)):
+            if not box.IsKeyboardFocused and box.Text != str(n):
+                box.Text = str(n)
+
+    def rule_count_key(self, sender, args):
+        if args.Key == Key.Enter:
+            self.rule_count_changed(sender, args)
+
+    def rule_count_changed(self, sender, args):
+        """A count typed for the chosen diameter on one face (2026-12-15, the
+        user - Revit's "Cantidad"): its bars there laid out again, evenly."""
+        try:
+            n = int(sender.Text.strip())
+        except Exception:
+            self._refresh_rule()
+            return
+        key = self.bar_key
+        for radio, cbo in self.bar_tools:
+            if radio.IsChecked and cbo.SelectedItem:
+                key = cbo.SelectedItem
+        top = sender is self.tb_rule_top
+        bars = self.design.get("bars") or []
+        new = _face_bars(bars, key, top, max(0, min(n, 12)))
+        if new is None:
+            self._status(u"Dibuja primero al menos una barra en esa cara de la sección.")
+            self._refresh_rule()
+            return
+        if sorted(new) != sorted(bars):
+            self._push_undo()
+            self.design["bars"] = new
+            self._views_sig = None
+        self.redraw()
 
     def rule_changed(self, sender, args):
         if getattr(self, "_filling_rule", True) or not self.cbo_rule.SelectedItem:
