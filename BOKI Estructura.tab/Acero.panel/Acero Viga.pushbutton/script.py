@@ -89,6 +89,35 @@ def load_bar_slots():
     return list(BAR_SLOT_DEFAULTS)
 
 
+RULE_FIXED, RULE_SPACING = u"Número fijo", u"Espaciado máximo"
+BAR_RULES = (RULE_FIXED, RULE_SPACING)
+
+
+def load_bar_rules():
+    """{diameter key: design rule} of the longitudinal bars (2026-12-15, the
+    user): each diameter its own; not listed = Número fijo."""
+    try:
+        saved = script.get_config(CONFIG_SECTION).get_option("viga_reglas", u"") or u""
+        out = {}
+        for item in saved.split(u"|"):
+            if u"=" in item:
+                k, v = item.split(u"=", 1)
+                out[rs.parse_diameter(k.replace(u"pulg", u'"'))] = RULE_SPACING if v == u"esp" else RULE_FIXED
+        return out
+    except Exception:
+        return {}
+
+
+def save_bar_rules(rules):
+    try:
+        config = script.get_config(CONFIG_SECTION)
+        config.viga_reglas = u"|".join(u"{}={}".format(k.replace(u'"', u"pulg"), u"esp" if v == RULE_SPACING else u"fijo")
+                                       for k, v in sorted(rules.items()) if k)
+        script.save_config()
+    except Exception:
+        pass
+
+
 def save_bar_slots(keys):
     """Remember the four diameters (inches written 'pulg': no quotes in the
     settings file)."""
@@ -523,6 +552,10 @@ class AceroWindow(forms.WPFWindow):
             cbo.SelectedItem = key
         self._filling_bars = False
         self.bar_key = self.cbo_bar_2.SelectedItem
+        self.bar_rules = load_bar_rules()
+        self._filling_rule = True
+        self.cbo_rule.ItemsSource = List[str](list(BAR_RULES))
+        self._filling_rule = False
         self._fill_splice()
         self.cbo_anchor.ItemsSource = List[str](list(rb.ANCHORS))
         self.cbo_anchor.SelectedItem = rb.ANCHOR_HOOK
@@ -1631,6 +1664,37 @@ class AceroWindow(forms.WPFWindow):
         finally:
             self._updating_steel = False
 
+    def _refresh_rule(self):
+        """The rule line under the four diameters: the one chosen above, its
+        rule and how many of it the section holds, top and bottom."""
+        if not hasattr(self, "bar_rules"):
+            return
+        key = self.bar_key
+        for radio, cbo in self.bar_tools:
+            if radio.IsChecked and cbo.SelectedItem:
+                key = cbo.SelectedItem
+        self.txt_rule_title.Text = u"Ø{}".format(key or u"")
+        self._filling_rule = True
+        try:
+            self.cbo_rule.SelectedItem = self.bar_rules.get(key, RULE_FIXED)
+        finally:
+            self._filling_rule = False
+        bars = self.design.get("bars") or [] if hasattr(self, "design") else []
+        top = sum(1 for _, y, k in bars if k == key and y > 0)
+        bot = sum(1 for _, y, k in bars if k == key and y <= 0)
+        self.txt_rule_count.Text = u"Sup {} · Inf {}".format(top, bot)
+
+    def rule_changed(self, sender, args):
+        if getattr(self, "_filling_rule", True) or not self.cbo_rule.SelectedItem:
+            return
+        key = self.bar_key
+        for radio, cbo in self.bar_tools:
+            if radio.IsChecked and cbo.SelectedItem:
+                key = cbo.SelectedItem
+        if key:
+            self.bar_rules[key] = self.cbo_rule.SelectedItem
+            save_bar_rules(self.bar_rules)
+
     def tool_changed(self, sender, args):
         if not hasattr(self, "kind_for"):
             return  # fired while the XAML loads
@@ -1729,6 +1793,7 @@ class AceroWindow(forms.WPFWindow):
             if radio.IsChecked:
                 self.bar_key = cbo.SelectedItem
                 self._refresh_steel()
+                self._refresh_rule()
             else:
                 radio.IsChecked = True  # tool_changed takes its diameter
 
@@ -1965,6 +2030,10 @@ class AceroWindow(forms.WPFWindow):
 
     def redraw(self):
         self.canvas.Children.Clear()
+        try:
+            self._refresh_rule()  # the count follows the bars drawn
+        except Exception:
+            pass
         if not self.tb_tie_leg.IsKeyboardFocused:
             leg = self.design.get("tie_leg")
             text = u"{:g}".format(leg) if leg else u""
@@ -5113,18 +5182,35 @@ try:
     # espaciado" (their spacing is the zone's). A longitudinal set left by
     # spacing is turned to a fixed number where it is.
     from Autodesk.Revit.DB.Structure import RebarLayoutRule as _Rule
+    _bar_rules = load_bar_rules()
+
+    def _bar_key(bar):
+        """The diameter key of a bar's type (by its nominal diameter, mm)."""
+        try:
+            mm = doc.GetElement(bar.GetTypeId()).BarNominalDiameter * 304.8
+        except Exception:
+            return None
+        best = min(rs.BAR_DIAMETERS_MM.items(), key=lambda kv: abs(kv[1] - mm))
+        return best[0] if abs(best[1] - mm) < 0.6 else None
     for line, _, created in done:
         for element in line.elements:
             for item in created.get(id_of(element.Id)) or []:
                 bar = item[0]
-                if (item[2] == rc.LONGITUDINAL and bar.IsValidObject and bar.NumberOfBarPositions > 1
-                        and bar.LayoutRule == _Rule.NumberWithSpacing):
-                    try:
-                        acc = bar.GetShapeDrivenAccessor()
-                        acc.SetLayoutAsFixedNumber(bar.NumberOfBarPositions, acc.ArrayLength, acc.BarsOnNormalSide,
+                if not (item[2] == rc.LONGITUDINAL and bar.IsValidObject and bar.NumberOfBarPositions > 1):
+                    continue
+                # the diameter's own design rule, chosen in the window (2026-12-15, the user)
+                spacing = _bar_rules.get(_bar_key(bar)) == RULE_SPACING
+                try:
+                    acc = bar.GetShapeDrivenAccessor()
+                    n = bar.NumberOfBarPositions
+                    if spacing and bar.LayoutRule != _Rule.MaximumSpacing:
+                        acc.SetLayoutAsMaximumSpacing(acc.ArrayLength / (n - 1), acc.ArrayLength,
+                                                      acc.BarsOnNormalSide, bar.IncludeFirstBar, bar.IncludeLastBar)
+                    elif not spacing and bar.LayoutRule != _Rule.FixedNumber:
+                        acc.SetLayoutAsFixedNumber(n, acc.ArrayLength, acc.BarsOnNormalSide,
                                                    bar.IncludeFirstBar, bar.IncludeLastBar)
-                    except Exception:
-                        pass
+                except Exception:
+                    pass
 
     if dry_run:
         t.RollBack()

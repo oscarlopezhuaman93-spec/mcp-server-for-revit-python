@@ -175,7 +175,25 @@
                             <RowDefinition Height="28"/>
                             <RowDefinition Height="28"/>
                             <RowDefinition Height="28"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
+                        <!-- Design rule and count of the diameter chosen above (2026-12-15, the user) -->
+                        <Border Grid.Row="4" Grid.ColumnSpan="3" Margin="0,8,0,0" Padding="6,5" Background="#FFEAF2FC"
+                                BorderBrush="#FF9DBEE8" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock x:Name="txt_rule_title" FontWeight="Bold" Foreground="#FF16324F" Text="&#216;"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                    <TextBlock Text="Regla de dise&#241;o:" Width="105" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="cbo_rule" Width="140" SelectionChanged="rule_changed"
+                                              ToolTip="C&#243;mo sale cada conjunto de barras de este di&#225;metro al generar. N&#250;mero fijo: la cantidad, sin espaciado en la etiqueta (3&#216;5/8&quot;). Espaciado m&#225;ximo: Revit las reparte con su separaci&#243;n."/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                    <TextBlock Text="Cantidad:" Width="105" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="txt_rule_count" FontWeight="Bold" VerticalAlignment="Center"
+                                               ToolTip="Barras de este di&#225;metro dibujadas en la secci&#243;n, arriba y abajo: al generar, un solo conjunto por cara."/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                         <RadioButton Grid.Row="0" x:Name="rb_bar_1" GroupName="tool" Content="&#216;" VerticalAlignment="Center"
                                      Checked="tool_changed" ToolTip="Elige esta barra y haz clic en la secci&#243;n donde va cada una."/>
                         <ComboBox Grid.Row="0" Grid.Column="1" x:Name="cbo_bar_1" VerticalAlignment="Center" SelectionChanged="bar_slot_changed"
