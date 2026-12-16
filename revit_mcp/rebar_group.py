@@ -102,3 +102,79 @@ def group_loose(doc, rebars, tol=GROUP_TOL_M):
             if base is not None:
                 gone.update(i for i in ids if i != base.Id)
     return gone
+
+
+def merge_rows(doc, rebars, along_tol=0.05, height_tol=0.03, end_tol=0.006):
+    """A row of bars as one set, the way Revit's "Cantidad" lays them
+    (2026-12-15, the user - Acero Viga only): bars of the same type, host and
+    number of segments, starting and ending at the same places along the
+    beam (within `along_tol` m) and at about the same height, become one
+    "Número fijo" set from the outer two - the middle ones go evenly between
+    them, so a middle bar whose hook came a few mm off no longer stays
+    loose. Returns the ids of the bars deleted."""
+    import math
+    info = []
+    for r in rebars:
+        if r is None or not r.IsValidObject or r.LayoutRule != RebarLayoutRule.Single or not r.IsRebarShapeDriven():
+            continue
+        curves = list(r.GetCenterlineCurves(False, False, False, MultiplanarOption.IncludeAllMultiplanarCurves, 0))
+        main = max(curves, key=lambda c: c.Length)
+        d = main.GetEndPoint(1) - main.GetEndPoint(0)
+        if abs(d.Z) > 0.2 * d.GetLength():
+            continue  # a sloped or vertical bar: left as it is
+        d = DB.XYZ(d.X, d.Y, 0).Normalize()
+        if d.X < -1e-6 or (abs(d.X) < 1e-6 and d.Y < 0):
+            d = d.Negate()
+        info.append(dict(r=r, id=r.Id, t=r.GetTypeId(), h=r.GetHostId(), d=d, n=len(curves), a=main.GetEndPoint(0), b=main.GetEndPoint(1),
+                         z=(main.GetEndPoint(0).Z + main.GetEndPoint(1).Z) / 2.0))
+    used, gone = set(), set()
+    for i, x in enumerate(info):
+        if x["id"] in used or x["id"] in gone:
+            continue
+        lo_x = sorted([x["a"].DotProduct(x["d"]), x["b"].DotProduct(x["d"])])
+        row = [x]
+        for y in info[i + 1:]:
+            if (y["id"] in used or y["id"] in gone or y["t"] != x["t"] or y["n"] != x["n"]
+                    or y["h"] != x["h"] or abs(y["d"].DotProduct(x["d"])) < 0.999
+                    or abs(y["z"] - x["z"]) * FT > height_tol):
+                continue
+            lo_y = sorted([y["a"].DotProduct(x["d"]), y["b"].DotProduct(x["d"])])
+            if abs(lo_y[0] - lo_x[0]) * FT < along_tol and abs(lo_y[1] - lo_x[1]) * FT < along_tol:
+                row.append(y)
+        if len(row) < 3:
+            continue  # two bars: group_loose already makes them one set
+        u = DB.XYZ(-x["d"].Y, x["d"].X, 0)
+        row.sort(key=lambda e: e["a"].DotProduct(u))
+        first, last = row[0], row[-1]
+        width = (last["a"] - first["a"]).DotProduct(u)
+        n = len(row)
+        if abs(width) * FT < 0.01:
+            continue
+        target = _points(last["r"])[0]
+        done = False
+        for base in (first, last):
+            want = _points((last if base is first else first)["r"])[0]
+            for side in (True, False):
+                sub = DB.SubTransaction(doc)
+                sub.Start()
+                try:
+                    base["r"].GetShapeDrivenAccessor().SetLayoutAsFixedNumber(n, abs(width), side, True, True)
+                    doc.Regenerate()
+                    far = _points(base["r"], n - 1)[0]
+                    off = far - want
+                    if math.hypot(off.DotProduct(u), off.DotProduct(x["d"])) * FT < end_tol:
+                        for e in row:
+                            if e["id"] != base["id"]:
+                                gone.add(e["id"])
+                                doc.Delete(e["id"])
+                        sub.Commit()
+                        done = True
+                        break
+                except Exception:
+                    pass
+                sub.RollBack()
+            if done:
+                break
+        if done:
+            used.update(e["id"] for e in row)
+    return gone

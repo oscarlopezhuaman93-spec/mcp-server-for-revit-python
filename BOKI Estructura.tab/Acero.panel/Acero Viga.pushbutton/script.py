@@ -118,13 +118,17 @@ def save_bar_rules(rules):
         pass
 
 
-def _face_bars(bars, key, top, n):
+def _face_bars(bars, key, top, n, span=None):
     """`bars` with the `key` ones on one face (top: y > 0) laid out again as
     `n`, evenly: across the whole face when they hold its ends (the corners),
     else in the gap between the other bars. None: no bar on that face."""
     face = [b for b in bars if (b[1] > 0) == top]
     if not face:
-        return None
+        if span is None:
+            return None
+        lo, hi, y = span  # an empty face: across the stirrup, corner to corner
+        pos = [(lo + hi) / 2.0] if n == 1 else [lo + (hi - lo) * i / float(n - 1) for i in range(n)]
+        return list(bars) + [(x, y, key) for x in pos]
     mine = [b for b in face if b[2] == key]
     others = [b for b in face if b[2] != key]
     xs = [b[0] for b in face]
@@ -1715,6 +1719,28 @@ class AceroWindow(forms.WPFWindow):
         if not box.IsKeyboardFocused and box.Text != str(n):
             box.Text = str(n)
 
+    def _stirrup_span(self, top):
+        """(x left, x right, y) of a bar in the stirrup's two corners on a face
+        (top or bottom); None with no closed stirrup."""
+        polys = [poly for kind, poly, wrap, is_open in self.design.get("stirrups") or [] if not is_open]
+        if not polys:
+            return None
+        xs = [p[0] for poly in polys for p in poly]
+        ys = [p[1] for poly in polys for p in poly]
+        y = max(ys) if top else min(ys)
+        try:
+            a = self._place_bar((min(xs), y))
+            b = self._place_bar((max(xs), y))
+        except Exception:
+            return None
+        return (min(a[0], b[0]), max(a[0], b[0]), (a[1] + b[1]) / 2.0)
+
+    def _rule_count(self):
+        try:
+            return int(self.tb_rule_top.Text.strip())
+        except Exception:
+            return 0
+
     def rule_count_key(self, sender, args):
         if args.Key == Key.Enter:
             self.rule_count_changed(sender, args)
@@ -1736,7 +1762,7 @@ class AceroWindow(forms.WPFWindow):
         faces = [f for f in (True, False) if any(k == key and (y > 0) == f for _, y, k in bars)] or [True, False]
         new = bars
         for top in faces:
-            new = _face_bars(new, key, top, max(0, min(n, 12))) or new
+            new = _face_bars(new, key, top, max(0, min(n, 12)), self._stirrup_span(top)) or new
         if new is bars:
             self._status(u"Dibuja primero al menos una barra en esa cara de la sección.")
             self._refresh_rule()
@@ -4382,7 +4408,18 @@ class AceroWindow(forms.WPFWindow):
                 # against the stirrup, facing the bars already there
                 point = self._place_bar(self.to_m(frame, p))
                 self._push_undo()
-                self.design["bars"].append((point[0], point[1], self.bar_key))
+                top = point[1] > 0
+                n = self._rule_count()
+                bars = self.design["bars"]
+                if n >= 2 and not any(k == self.bar_key and (y > 0) == top for _, y, k in bars):
+                    # like Revit's Cantidad (2026-12-15, the user): one click lays the
+                    # whole row of this diameter on that face, fitted to the stirrup
+                    new = _face_bars(bars, self.bar_key, top, min(n, 12), self._stirrup_span(top))
+                    if new is not None and any((y > 0) == top for _, y, _k in bars):
+                        new = _face_bars(bars + [(point[0], point[1], self.bar_key)], self.bar_key, top, min(n, 12))
+                    self.design["bars"] = new if new is not None else bars + [(point[0], point[1], self.bar_key)]
+                else:
+                    self.design["bars"].append((point[0], point[1], self.bar_key))
         elif tool in ("stirrup", "rect"):
             if tool == "stirrup" and self.draft:
                 # Free corner within 1 cm of the previous corner's x or y:
@@ -5233,8 +5270,11 @@ try:
                          for element in line.elements for item in created.get(id_of(element.Id)) or []
                          if item[2] == rc.LONGITUDINAL and item[0].IsValidObject)
             try:
+                # a row of 3 or more bars of a diameter as one set, like Revit's
+                # Cantidad: the middle ones evened out between the outer two (2026-12-15)
+                rg.merge_rows(doc, list(longs.values()))
                 # 6 mm: bars a few mm off even spacing (drawn by hand) still one set (2026-11-27)
-                rg.group_loose(doc, list(longs.values()), tol=0.006)
+                rg.group_loose(doc, [r for r in longs.values() if r.IsValidObject], tol=0.006)
             except Exception as e:
                 warnings.append(u"Viga {}: no se pudieron agrupar sus barras ({})".format(
                     id_of(line.elements[0].Id), e))
