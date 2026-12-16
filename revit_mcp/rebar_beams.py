@@ -445,6 +445,34 @@ def beam_lines(beams, gap_m=LINE_GAP_M, tol_m=LINE_TOL_M):
     return lines_out
 
 
+def picked_runs(lines, picked_ids):
+    """The lines cut to the beams picked in the model (2026-12-15, the user):
+    picking 3 of an axis' 7 beams details those 3 only, with their own
+    supports; picking all of them, the whole line as before. Picked beams
+    not one after the other on a line make a line each run. A line with no
+    picked beam is left out."""
+    picked = set(picked_ids)
+    out = []
+    for line in lines:
+        flags = [element_id_value(e.Id) in picked for e in line.elements]
+        if not any(flags):
+            continue
+        if all(flags):
+            out.append(line)
+            continue
+        run = []
+        for e, f in zip(line.elements, flags) + [(None, False)]:
+            if f:
+                run.append(e)
+            elif run:
+                try:
+                    out.append(BeamLine(run))
+                except spec.SpecError:
+                    pass
+                run = []
+    return out
+
+
 def _prism(line, s0, s1, inset=0.0):
     """The beam line's section bounding box swept from s0 to s1 (m),
     `inset` m smaller on each side."""

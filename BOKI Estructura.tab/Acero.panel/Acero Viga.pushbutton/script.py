@@ -2493,7 +2493,7 @@ class AceroWindow(forms.WPFWindow):
             picked = set(self.state.picked_ids)
             # beams picked in the model: only those listed (not every beam
             # of the type - simpler to find the one to see)
-            mine = [line for line in lines if any(id_of(e.Id) in picked for e in line.elements)]
+            mine = rb.picked_runs(lines, picked)  # only the picked beams (2026-12-15)
             if mine:
                 lines = mine
             default = next((i for i, line in enumerate(lines)
@@ -4884,8 +4884,8 @@ if state.scope == "pick":
     picked = set(state.picked_ids)
     picked_types = sorted(set(id_of(doc.GetElement(DB.ElementId(i)).GetTypeId()) for i in picked
                               if doc.GetElement(DB.ElementId(i)) is not None))
-    lines = [line for type_id in picked_types for line in by_id[type_id].lines
-             if any(id_of(e.Id) in picked for e in line.elements)]
+    # only the picked beams of each line (2026-12-15, the user)
+    lines = rb.picked_runs([line for type_id in picked_types for line in by_id[type_id].lines], picked)
     scope_label = u"vigas seleccionadas"
     all_lines = [line for type_id in picked_types for line in by_id[type_id].lines]
     if False:  # the window generates the picked beams only
