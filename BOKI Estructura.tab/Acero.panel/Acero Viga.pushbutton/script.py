@@ -139,6 +139,9 @@ def _face_bars(bars, key, top, n, span=None):
         y = max(b[1] for b in face) if top else min(b[1] for b in face)
     corners = bool(mine) and (min(b[0] for b in mine) <= lo + 1e-6 and max(b[0] for b in mine) >= hi - 1e-6)
     keep = [b for b in bars if not ((b[1] > 0) == top and b[2] == key)]
+    if not corners and len(others) < 2 and span is not None:
+        lo, hi = span[0], span[1]  # no two other bars to go between: the stirrup's corners
+        corners = True
     if corners or not others:
         if n == 1:
             pos = [(lo + hi) / 2.0]
@@ -586,6 +589,7 @@ class AceroWindow(forms.WPFWindow):
         self._filling_bars = False
         self.bar_key = self.cbo_bar_2.SelectedItem
         self.bar_rules = load_bar_rules()
+        self.bar_counts = {}  # diameter -> Cantidad of the next click on a face
         self._filling_rule = True
         self.cbo_rule.ItemsSource = List[str](list(BAR_RULES))
         self._filling_rule = False
@@ -1161,7 +1165,8 @@ class AceroWindow(forms.WPFWindow):
         longitudinal" (bars, laps, hooks). Each shows only its settings and
         sketch tools; views, cuts and the generation (everything at once)
         are the same."""
-        stirrup_only = [self.rb_stirrup, self.rb_rect, self.rb_tie, self.rb_edit, self.txt_steel, self.cbo_steel,
+        # Editar stays on both tabs (2026-12-15, the user: Editar / Borrar)
+        stirrup_only = [self.rb_stirrup, self.rb_rect, self.rb_tie, self.txt_steel, self.cbo_steel,
                         self.wrap_shape, self.button_shapes]
         for element in stirrup_only:
             element.Visibility = Visibility.Collapsed if longitudinal else Visibility.Visible
@@ -1713,9 +1718,8 @@ class AceroWindow(forms.WPFWindow):
         finally:
             self._filling_rule = False
         bars = self.design.get("bars") or [] if hasattr(self, "design") else []
-        top = sum(1 for _, y, k in bars if k == key and y > 0)
-        bot = sum(1 for _, y, k in bars if k == key and y <= 0)
-        box, n = self.tb_rule_top, max(top, bot)  # one box: the count per face
+        # the count of the next click on a face, this diameter's own (2026-12-15)
+        box, n = self.tb_rule_top, self.bar_counts.get(key, 1)
         if not box.IsKeyboardFocused and box.Text != str(n):
             box.Text = str(n)
 
@@ -1746,32 +1750,20 @@ class AceroWindow(forms.WPFWindow):
             self.rule_count_changed(sender, args)
 
     def rule_count_changed(self, sender, args):
-        """A count typed for the chosen diameter on one face (2026-12-15, the
-        user - Revit's "Cantidad"): its bars there laid out again, evenly."""
+        """The count typed for the chosen diameter (2026-12-15, the user): it
+        is only kept - the bars go where the next click on a face puts them,
+        top and bottom each their own."""
         try:
-            n = int(sender.Text.strip())
+            n = max(1, min(int(sender.Text.strip()), 12))
         except Exception:
-            self._refresh_rule()
-            return
+            n = None
         key = self.bar_key
         for radio, cbo in self.bar_tools:
             if radio.IsChecked and cbo.SelectedItem:
                 key = cbo.SelectedItem
-        bars = self.design.get("bars") or []
-        # the faces that hold this diameter (none yet: both)
-        faces = [f for f in (True, False) if any(k == key and (y > 0) == f for _, y, k in bars)] or [True, False]
-        new = bars
-        for top in faces:
-            new = _face_bars(new, key, top, max(0, min(n, 12)), self._stirrup_span(top)) or new
-        if new is bars:
-            self._status(u"Dibuja primero al menos una barra en esa cara de la sección.")
-            self._refresh_rule()
-            return
-        if sorted(new) != sorted(bars):
-            self._push_undo()
-            self.design["bars"] = new
-            self._views_sig = None
-        self.redraw()
+        if n is not None and key:
+            self.bar_counts[key] = n
+        self._refresh_rule()
 
     def rule_changed(self, sender, args):
         if getattr(self, "_filling_rule", True) or not self.cbo_rule.SelectedItem:
@@ -4411,12 +4403,11 @@ class AceroWindow(forms.WPFWindow):
                 top = point[1] > 0
                 n = self._rule_count()
                 bars = self.design["bars"]
-                if n >= 2 and not any(k == self.bar_key and (y > 0) == top for _, y, k in bars):
-                    # like Revit's Cantidad (2026-12-15, the user): one click lays the
-                    # whole row of this diameter on that face, fitted to the stirrup
+                if n >= 2:
+                    # like Revit's Cantidad (2026-12-15, the user): one click lays this
+                    # diameter's row on that face only - in the stirrup's corners, or
+                    # between the bars already there; again on it, the row is laid anew
                     new = _face_bars(bars, self.bar_key, top, min(n, 12), self._stirrup_span(top))
-                    if new is not None and any((y > 0) == top for _, y, _k in bars):
-                        new = _face_bars(bars + [(point[0], point[1], self.bar_key)], self.bar_key, top, min(n, 12))
                     self.design["bars"] = new if new is not None else bars + [(point[0], point[1], self.bar_key)]
                 else:
                     self.design["bars"].append((point[0], point[1], self.bar_key))
