@@ -189,14 +189,9 @@
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                                     <TextBlock Text="Cantidad:" Width="105" VerticalAlignment="Center"/>
-                                    <TextBlock Text="Sup" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <TextBox x:Name="tb_rule_top" Width="38" Margin="0,0,10,0" HorizontalContentAlignment="Center"
+                                    <TextBox x:Name="tb_rule_top" Width="44" HorizontalContentAlignment="Center"
                                              LostFocus="rule_count_changed" KeyDown="rule_count_key"
-                                             ToolTip="Cantidad de barras de este di&#225;metro arriba (como la Cantidad de Revit): se reparten parejas en la secci&#243;n. Enter para aplicar."/>
-                                    <TextBlock Text="Inf" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <TextBox x:Name="tb_rule_bot" Width="38" HorizontalContentAlignment="Center"
-                                             LostFocus="rule_count_changed" KeyDown="rule_count_key"
-                                             ToolTip="Cantidad de barras de este di&#225;metro abajo (como la Cantidad de Revit): se reparten parejas en la secci&#243;n. Enter para aplicar."/>
+                                             ToolTip="Cantidad de barras de este di&#225;metro por cara (como la Cantidad de Revit): se reparten parejas en la secci&#243;n. Enter para aplicar."/>
                                 </StackPanel>
                             </StackPanel>
                         </Border>

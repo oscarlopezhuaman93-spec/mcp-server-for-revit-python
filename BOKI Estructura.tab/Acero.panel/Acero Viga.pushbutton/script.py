@@ -1711,9 +1711,9 @@ class AceroWindow(forms.WPFWindow):
         bars = self.design.get("bars") or [] if hasattr(self, "design") else []
         top = sum(1 for _, y, k in bars if k == key and y > 0)
         bot = sum(1 for _, y, k in bars if k == key and y <= 0)
-        for box, n in ((self.tb_rule_top, top), (self.tb_rule_bot, bot)):
-            if not box.IsKeyboardFocused and box.Text != str(n):
-                box.Text = str(n)
+        box, n = self.tb_rule_top, max(top, bot)  # one box: the count per face
+        if not box.IsKeyboardFocused and box.Text != str(n):
+            box.Text = str(n)
 
     def rule_count_key(self, sender, args):
         if args.Key == Key.Enter:
@@ -1731,10 +1731,13 @@ class AceroWindow(forms.WPFWindow):
         for radio, cbo in self.bar_tools:
             if radio.IsChecked and cbo.SelectedItem:
                 key = cbo.SelectedItem
-        top = sender is self.tb_rule_top
         bars = self.design.get("bars") or []
-        new = _face_bars(bars, key, top, max(0, min(n, 12)))
-        if new is None:
+        # the faces that hold this diameter (none yet: both)
+        faces = [f for f in (True, False) if any(k == key and (y > 0) == f for _, y, k in bars)] or [True, False]
+        new = bars
+        for top in faces:
+            new = _face_bars(new, key, top, max(0, min(n, 12))) or new
+        if new is bars:
             self._status(u"Dibuja primero al menos una barra en esa cara de la sección.")
             self._refresh_rule()
             return
