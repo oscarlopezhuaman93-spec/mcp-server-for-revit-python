@@ -1251,6 +1251,58 @@ class AceroWindow(forms.WPFWindow):
         if value is not None:
             box.Text = value.strip()
 
+    def _span_dists(self, column):
+        """{"edge", "conf"} the column's own distributions (missing = the type's)."""
+        try:
+            return rc.read_span_dist(column)
+        except Exception:
+            return {}
+
+    def span_edit(self, index):
+        """(2026-12-16) A click on a span's distribution in the elevation:
+        that column (that level) gets its own edge / confinement
+        distribution; blank = back to the type's. Written to the column
+        right away (rc.SPAN_PARAM) and used by Generar."""
+        columns = getattr(self, "_elev_columns", None) or []
+        if not 0 <= index < len(columns):
+            return
+        column = columns[index]
+        f = self._get_form()
+        own = self._span_dists(column)
+        level = self._level_name(column)
+        asks = [("edge", u"Estribo de BORDE", f["edge_dist"])]
+        if (f["conf_dist"] or u"").strip():
+            asks.append(("conf", u"Estribo de CONFINAMIENTO", f["conf_dist"]))
+        new = {}
+        for key, label, type_dist in asks:
+            value = forms.ask_for_string(
+                default=own.get(key) or type_dist or u"",
+                prompt=u"{} - tramo {} (columna {}).\nEj.: 1@0.05, 7@0.10, rto@0.20\n"
+                       u"Vacío o igual al tipo = la del tipo ({}).".format(
+                           label, level, id_of(column.Id), type_dist or u"sin distribución"),
+                title=u"Acero - distribución del tramo")
+            if value is None:
+                return  # cancelled: nothing changes
+            value = value.strip()
+            if value and value.replace(u" ", u"") != (type_dist or u"").replace(u" ", u""):
+                try:
+                    rs.parse_distribution(value)
+                except rs.SpecError as e:
+                    forms.alert(u"Distribución no válida ({}): {}".format(label.lower(), e), title="Acero")
+                    return
+                new[key] = value
+        with revit.Transaction(u"Acero - distribución del tramo"):
+            rc.ensure_span_parameter(doc)
+            ok = rc.write_span_dist(column, new)
+        if not ok:
+            forms.alert(u"No se pudo guardar la distribución en la columna {}.".format(id_of(column.Id)),
+                        title="Acero")
+            return
+        self._status(u"Tramo {}: {}".format(
+            level, u"distribución propia guardada" if new else u"vuelve a la distribución del tipo"), error=False)
+        self._views_sig = None  # the views redrawn with it
+        self.redraw()
+
     def _slot_type_combos(self):
         return [self.cbo_bar_type_1, self.cbo_bar_type_2, self.cbo_bar_type_3, self.cbo_bar_type_4]
 
@@ -1976,6 +2028,7 @@ class AceroWindow(forms.WPFWindow):
         # its own beams, slab and footing); several are drawn stacked, in
         # the frame of the lowest one.
         columns = [c for c in self._view_columns if c in t.columns] or t.columns[:1]
+        self._elev_columns = columns
         f = self._get_form()
         bars = self.design["bars"]
         base = self._column_info(columns[0], t.section)[0]
@@ -1995,8 +2048,11 @@ class AceroWindow(forms.WPFWindow):
             izaje = rs.read_json_setting(f["izaje"])
             izaje_h = (float(izaje["h"]) if (depth and izaje.get("on", True) and izaje.get("dist") and izaje.get("h"))
                        else 0.0)
-            edge, edge_msg = self._family_view(f["edge"], f["edge_dist"], clear - izaje_h)
-            conf, conf_msg = self._family_view(f["conf"], f["conf_dist"], clear - izaje_h)
+            own = self._span_dists(column)
+            edge_dist = own.get("edge") or f["edge_dist"]
+            conf_dist = (own.get("conf") or f["conf_dist"]) if (f["conf_dist"] or u"").strip() else f["conf_dist"]
+            edge, edge_msg = self._family_view(f["edge"], edge_dist, clear - izaje_h)
+            conf, conf_msg = self._family_view(f["conf"], conf_dist, clear - izaje_h)
             columneta = rc.is_columneta(column)
             for fam in (edge, conf):
                 if fam and columneta and clear - izaje_h >= 0.05:
@@ -2043,6 +2099,10 @@ class AceroWindow(forms.WPFWindow):
                 messages.append(u"Falta la distribucion del estribo de borde")
             # confinement stirrups/ties keep their "rto" in the joint (rc.generate_column)
             joint_conf = rs.joint_positions(height - clear, conf["rest"]) if joint and conf and f["nucleo"] else []
+            if clear - izaje_h >= 0.05:  # each span's own distribution, edited with a click
+                extra["dist_tag"] = u"span:{}".format(index)
+                extra["dist_label"] = u"{}{}: {}".format(
+                    self._level_name(column), u" (propia)" if own else u"", edge_dist or u"(sin distribución)")
             segments.append(dict({"x": dx, "y": dy, "z": dz, "height": height, "clear": clear,
                                   "edge": edge, "conf": conf, "joint": joint, "joint_conf": joint_conf}, **extra))
             for n in touching:
@@ -2285,6 +2345,10 @@ class AceroWindow(forms.WPFWindow):
         tag = getattr(args.OriginalSource, "Tag", None)
         if args.ChangedButton == MouseButton.Left and tag in ("izaje_h", "anchor"):
             self.elev_edit(tag)  # an editable cota
+            args.Handled = True
+            return
+        if args.ChangedButton == MouseButton.Left and isinstance(tag, basestring) and tag.startswith(u"span:"):
+            self.span_edit(int(tag[5:]))  # a span's own stirrup distribution
             args.Handled = True
             return
         fitted = self._elev_fitted()
@@ -2818,6 +2882,18 @@ if not with_spec:
     )
     script.exit()
 
+# (2026-12-16) a column with its own distribution (edited per span in the
+# elevation, rc.SPAN_PARAM): its stirrups by it, everything else by its type
+column_specs = {}
+for c in targets:
+    own = rc.read_span_dist(c)
+    t_id = id_of(c.GetTypeId())
+    if own and t_id in specs:
+        try:
+            column_specs[id_of(c.Id)] = rc.ColumnSpec(rc.span_config(by_id[t_id].config(), own))
+        except rs.SpecError as e:
+            spec_errors.setdefault(t_id, u"columna {} (distribución propia): {}".format(id_of(c.Id), e))
+
 splice = splice_for_generation(load_splice_settings())
 # Continuous bars run each stack of the columns being built (same type
 # and axis, one on another): only those chosen - picked ones when
@@ -2853,7 +2929,7 @@ try:
             try:
                 created, found = rc.generate_stack(
                     doc, stack, specs[ct.id], bar_types, hooks, rc.type_mark(ct.name), rebar_shapes, splice,
-                    type_specs=specs)
+                    type_specs=specs, column_specs=column_specs)
                 # Acero Columna only: loose longitudinal bars alike, in a line,
                 # joined into one Revit set (none moves)
                 longs = dict((id_of(item[0].Id), item[0]) for items in created.values()

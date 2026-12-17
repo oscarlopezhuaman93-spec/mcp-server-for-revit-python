@@ -230,6 +230,50 @@ def write_type_config(column_type, config):
             p.Set(config[name] or u"")
 
 
+# (2026-12-16) a column's own stirrup distribution, edited per span in
+# the elevation: JSON {"edge": text, "conf": text} on the column
+# instance; missing keys take the type's (EA_Estribo_*_Distribucion).
+SPAN_PARAM = "EA_Estribo_Tramo"
+
+
+def ensure_span_parameter(doc):
+    """Bind SPAN_PARAM on the columns (inside an active Transaction)."""
+    return fw_params.ensure_parameters(
+        doc, GROUP_NAME, [(SPAN_PARAM, True, [DB.BuiltInCategory.OST_StructuralColumns], True)])
+
+
+def read_span_dist(column):
+    """{"edge", "conf"} the column's own distributions (missing = the type's)."""
+    p = column.LookupParameter(SPAN_PARAM) if column is not None else None
+    try:
+        data = json.loads(p.AsString() or u"{}") if p is not None else {}
+    except ValueError:
+        data = {}
+    return dict((k, data[k].strip()) for k in ("edge", "conf")
+                if isinstance(data.get(k), basestring) and data[k].strip())
+
+
+def write_span_dist(column, dists):
+    """Store the column's own distributions ({} = back to the type's).
+    Inside an active Transaction, SPAN_PARAM bound."""
+    p = column.LookupParameter(SPAN_PARAM)
+    if p is None or p.IsReadOnly:
+        return False
+    clean = dict((k, v.strip()) for k, v in (dists or {}).items() if v and v.strip())
+    p.Set(json.dumps(clean, ensure_ascii=False) if clean else u"")
+    return True
+
+
+def span_config(config, dists):
+    """The type's configuration with a column's own distributions over it."""
+    merged = dict(config)
+    if dists.get("edge"):
+        merged["EA_Estribo_Borde_Distribucion"] = dists["edge"]
+    if dists.get("conf") and (merged.get("EA_Estribo_Conf_Distribucion") or u"").strip():
+        merged["EA_Estribo_Conf_Distribucion"] = dists["conf"]
+    return merged
+
+
 def _float_cm(text, label, lo, hi):
     try:
         value = float(u"{}".format(text).replace(u",", u"."))
@@ -2207,7 +2251,8 @@ def column_stacks(columns, xy_tol_m=0.02, z_tol_m=0.10, same_type=True):
     return [columns_ for columns_, _ in stacks]
 
 
-def generate_stack(doc, stack, column_spec, bar_types, hooks, mark, shapes=None, splice=None, type_specs=None):
+def generate_stack(doc, stack, column_spec, bar_types, hooks, mark, shapes=None, splice=None, type_specs=None,
+                   column_specs=None):
     """Create the rebar of a stack of columns (`column_stacks`, bottom up):
     each column's stirrups and ties (`generate_column`), and longitudinal
     bars running the whole stack, cut into bars of at most splice["max"] m
@@ -2222,15 +2267,20 @@ def generate_stack(doc, stack, column_spec, bar_types, hooks, mark, shapes=None,
     `type_specs` {type id: ColumnSpec}: a column of another type in the
     stack (its joint modeled apart) takes its own type's stirrups; the
     bars are the stack's (column_spec)."""
+    # column_specs {column id: ColumnSpec}: a column's own stirrups (its own
+    # distribution, SPAN_PARAM) over its type's
     def own_spec(column):
-        return (type_specs or {}).get(element_id_value(column.GetTypeId())) or column_spec
+        return ((column_specs or {}).get(element_id_value(column.Id))
+                or (type_specs or {}).get(element_id_value(column.GetTypeId())) or column_spec)
 
     for c in stack:  # Revit's own cover of each element: the one its bars are laid with
         set_host_cover(doc, c, own_spec(c).cover_m)
 
     if splice is None:
         if len(stack) == 1:
-            return dict((element_id_value(c.Id), generate_column(doc, c, column_spec, bar_types, hooks, mark, shapes))
+            return dict((element_id_value(c.Id), generate_column(
+                doc, c, (column_specs or {}).get(element_id_value(c.Id)) or column_spec,
+                bar_types, hooks, mark, shapes))
                         for c in stack), []
         # a column and its joint with no splices: one whole bar through both
         splice = {"max": REVIT_MAX_BAR_M, "laps": {}}

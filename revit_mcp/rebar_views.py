@@ -495,6 +495,9 @@ def draw_elevation(canvas, data, frame):
             for offset, zone in edge["tagged"]:
                 _line(canvas, frame, (cx - half + 0.01, base + offset), (cx + half - 0.01, base + offset),
                       C_EDGE, 2)
+        if s.get("dist_tag"):  # optional (Acero Columna): this span's distribution, editable
+            _edit_text(canvas, frame, cx + half + 0.03, base + s["clear"] * 0.78, s.get("dist_label") or u"",
+                       s["dist_tag"])
         conf = s.get("conf")
         if conf:
             for offset, _ in conf["tagged"]:
