@@ -52,3 +52,28 @@ def test_each_button_has_its_own_settings_section():
             assert section not in seen, "{} y {} comparten {}".format(seen.get(section), path, section)
             seen[section] = path
     assert "OLSTR_Acero" not in seen
+
+
+def test_inner_top_leg_bends_into_the_column():
+    """(2026-12-16) two bars on one line, both bending into the beam: the
+    inner one bends into the column, the outer keeps its way."""
+    import columna_spec as cs
+    k = u'5/8"'
+    items = [(-0.089, -0.189, k, {"dir_top": (0.0, -1.0), "leg_top": 0.25}),
+             (-0.089, -0.089, k, {"dir_top": (0.0, -1.0), "leg_top": 0.25}),
+             (-0.089, 0.189, k, {"dir_top": (-1.0, 0.0), "leg_top": 0.25})]
+    assert cs.inner_top_legs_inward(items, 0.15, 0.25, 0.04) == [1]
+    assert items[0][3]["dir_top"] == (0.0, -1.0)
+    assert items[1][3]["dir_top"] == (0.0, 1.0)
+    assert abs(items[1][3]["leg_top"] - 0.25) < 1e-9 or items[1][3]["leg_top"] <= 0.25 - 0.0
+    assert items[2][3]["dir_top"] == (-1.0, 0.0)
+
+
+def test_face_middle_bar_bends_toward_the_middle():
+    import columna_spec as cs
+    k = u'5/8"'
+    items = [(0.0, 0.194, k, {"dir_top": (1.0, 0.0), "leg_top": 0.21, "dir_bottom": (1.0, 0.0)}),
+             (0.089, 0.189, k, {"dir_top": (1.0, 0.0), "leg_top": 0.25})]
+    assert cs.inner_top_legs_inward(items, 0.15, 0.25, 0.04) == [0]
+    assert items[0][3]["dir_top"] == (0.0, -1.0) and abs(items[0][3]["leg_top"] - 0.21) < 1e-9
+    assert items[0][3]["dir_bottom"] == (-0.0, 1.0)

@@ -899,6 +899,51 @@ def bar_with_ends(points, anchor=0.0, leg_bottom=0.0, dir_bottom=None, top_drop=
     return pts
 
 
+def inner_top_legs_inward(items, half_b, half_h, cover):
+    """(2026-12-16, the user) Top legs lying one behind the other: a bar
+    whose top leg runs over another bar further out on the same line, bent
+    the same way (both into the one beam there), is bent into the column
+    instead - not along the outer bar's leg. `items`: [(x, y, key, ends)]
+    (ends as spec.bar_with_ends takes them, changed in place); the inward
+    leg is shortened to stay `cover` inside the section."""
+    tips = []
+    for i, (x, y, key, ends) in enumerate(items):
+        v = ends.get("dir_top")
+        if not v or not ends.get("leg_top") or ends.get("rise_top"):
+            continue
+        d = BAR_DIAMETERS_MM[key] / 1000.0
+        for j, (x2, y2, key2, ends2) in enumerate(items):
+            if j == i or not ends2.get("dir_top"):
+                continue
+            v2 = ends2["dir_top"]
+            if abs(v[0] - v2[0]) > 1e-6 or abs(v[1] - v2[1]) > 1e-6:
+                continue
+            ahead = (x2 - x) * v[0] + (y2 - y) * v[1]
+            side = abs((x2 - x) * v[1] - (y2 - y) * v[0])
+            if 1e-6 < ahead <= ends["leg_top"] and side < (d + BAR_DIAMETERS_MM[key2] / 1000.0) / 2.0 + 0.005:
+                tips.append(i)
+                break
+    for i in tips:
+        x, y, key, ends = items[i]
+        d = BAR_DIAMETERS_MM[key] / 1000.0
+        back = (-ends["dir_top"][0], -ends["dir_top"][1])
+        # into the column: back along its line, or square to it toward the
+        # section's middle - the way with more room (a face's middle bar)
+        across = (0.0, -1.0 if y > 0 else 1.0) if back[0] else (-1.0 if x > 0 else 1.0, 0.0)
+
+        def room(v):
+            return ((half_b - cover - d / 2.0 - x * v[0]) if v[0] else (half_h - cover - d / 2.0 - y * v[1]))
+        v = back if room(back) >= min(ends["leg_top"], room(across)) else across
+        ends["dir_top"] = v
+        ends["leg_top"] = max(MIN_LEG_M, min(ends["leg_top"], room(v)))
+        bottom = ends.get("dir_bottom")
+        if bottom and abs(bottom[0] * v[1] - bottom[1] * v[0]) > 1e-6:
+            # both legs in one plane (Revit makes no bar out of a plane): the
+            # bottom one into the footing, out by that face
+            ends["dir_bottom"] = (-v[0], -v[1])
+    return tips
+
+
 MIN_LEG_M = 0.05  # a shorter leg can't be bent (Revit: "no se puede resolver forma")
 
 

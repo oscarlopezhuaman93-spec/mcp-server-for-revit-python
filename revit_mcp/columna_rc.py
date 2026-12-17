@@ -1652,6 +1652,17 @@ def _bar_ends(doc, column_spec, key, x, y, section, bottom_column, top_column):
     return ends
 
 
+def _inner_legs_inward(section, column_spec, items):
+    """spec.inner_top_legs_inward for the bars of `section` (2026-12-16)."""
+    xs = [p[0] for p in section.polygon_m]
+    ys = [p[1] for p in section.polygon_m]
+    try:
+        spec.inner_top_legs_inward(items, (max(xs) - min(xs)) / 2.0, (max(ys) - min(ys)) / 2.0,
+                                   column_spec.cover_m)
+    except Exception:
+        pass
+
+
 def leg_pair(doc, x, y, half_b, half_h, bot, top):
     """(bottom, top) directions of a bar's end legs; `bot` / `top`
     (section, column, leg m, z world ft) or None. Each leg stays in concrete
@@ -1916,9 +1927,11 @@ def generate_column(doc, column, column_spec, bar_types, hooks, mark, shapes=Non
     created = []
 
     height_m = (section.z_top - section.z_bottom) * FT
-    for x, y, key in (seated_bars(doc, column_spec, bar_types, mark) if longitudinal else []):
-        path = spec.bar_with_ends([(x, y, 0.0), (x, y, height_m)],
-                                  **bar_ends(doc, column_spec, key, x, y, section, column, column))
+    items = [(x, y, key, bar_ends(doc, column_spec, key, x, y, section, column, column))
+             for x, y, key in (seated_bars(doc, column_spec, bar_types, mark) if longitudinal else [])]
+    _inner_legs_inward(section, column_spec, items)
+    for x, y, key, ends in items:
+        path = spec.bar_with_ends([(x, y, 0.0), (x, y, height_m)], **ends)
         rebar = Rebar.CreateFromCurves(
             doc, RebarStyle.Standard, column_spec.bar_type(doc, bar_types, key, mark), None, None, column,
             _bar_normal(section, path), _bar_curves(path, section, section.z_bottom),
@@ -2311,9 +2324,11 @@ def generate_stack(doc, stack, column_spec, bar_types, hooks, mark, shapes=None,
             group_of[k] = rank % 2
     groups_cache = {}
     plans = []
+    items = [(x, y, key, bar_ends(doc, column_spec, key, x, y, base, stack[0], stack[-1])) for x, y, key in bars]
+    _inner_legs_inward(base, column_spec, items)
     for index_bar, (x, y, key) in enumerate(bars):
         d = spec.BAR_DIAMETERS_MM[key] / 1000.0
-        ends = bar_ends(doc, column_spec, key, x, y, base, stack[0], stack[-1])
+        ends = items[index_bar][3]
         developed = total + ends.get("anchor", 0.0) + ends.get("leg_bottom", 0.0) + ends.get("leg_top", 0.0)
         lap = splice["laps"].get(key)
         if lap is None and developed > REVIT_MAX_BAR_M:
