@@ -64,7 +64,30 @@ STIRRUP_DIAMETERS = [u"6mm", u"8mm", u'1/4"', u'3/8"', u"12mm", u'1/2"']
 BAR_SLOT_DEFAULTS = [u'1/2"', u'5/8"', u'3/4"', u'1"']  # the four "Barras" options
 # pyRevit settings shared by the Acero buttons (column and beam): bar
 # options, splice and hook lengths per diameter.
-CONFIG_SECTION = "OLSTR_Acero"
+CONFIG_SECTION = "OLSTR_Acero_Columna"  # its own settings, not shared (2026-12-16)
+
+def _own_settings():
+    """(2026-12-16) This button's own settings section, never shared with
+    another button (a switch turned off in one window turned it off in the
+    others). The first time, the values set so far in the old shared
+    section "OLSTR_Acero" are copied in, once."""
+    try:
+        own = script.get_config(CONFIG_SECTION)
+        if own.get_option("migrado", u"") == u"1":
+            return
+        old = script.get_config("OLSTR_Acero")
+        for key in ("bar_slots", "splice_max", "splice_le", "splice_laps", "splice_active"):
+            value = old.get_option(key, None)
+            if value not in (None, u"") and not own.has_option(key):
+                own.set_option(key, value)
+        own.set_option("migrado", u"1")
+        script.save_config()
+    except Exception:
+        pass
+
+
+_own_settings()
+
 
 
 def load_bar_slots():
@@ -101,9 +124,7 @@ def load_splice_settings():
     try:
         config = script.get_config(CONFIG_SECTION)
         # on unless turned off: stacked columns / whole beams get continuous bars
-        # (2026-12-16) Acero Columna's own "continuous bars" switch: the shared
-        # splice_on is turned off from Acero Viga / Muro too
-        settings["on"] = (config.get_option("col_splice_on", u"1") or u"1") == u"1"
+        settings["on"] = (config.get_option("splice_on", u"1") or u"1") == u"1"
         settings["max"] = float(config.get_option("splice_max", u"") or rs.MAX_BAR_LENGTH)
         for pair in (config.get_option("splice_le", u"") or u"").split(u"|"):
             if u"=" in pair:
@@ -120,7 +141,7 @@ def load_splice_settings():
 def save_splice_settings(settings):
     try:
         config = script.get_config(CONFIG_SECTION)
-        config.col_splice_on = u"1" if settings["on"] else u"0"
+        config.splice_on = u"1" if settings["on"] else u"0"
         config.splice_max = u"{}".format(settings["max"])
         config.splice_le = u"|".join(u"{}={}".format(k.replace(u'"', u"pulg"), v)
                                        for k, v in sorted(settings["laps"].items()))

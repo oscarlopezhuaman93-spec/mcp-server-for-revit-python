@@ -25,6 +25,31 @@ import cimentacion_rc as rc  # Acero Cimentacion: its own rules (2026-11-25)
 import cimentacion_rf as rf  # Acero Cimentacion: its own rules (2026-11-25)
 import rebar_views as rv
 import rebar_splice_ui as su
+
+CONFIG_SECTION = "OLSTR_Acero_Cimentacion"  # its own settings, not shared (2026-12-16)
+
+
+def _own_settings():
+    """(2026-12-16) This button's own splice settings, never shared with
+    another button. The first time, the values set so far in the old
+    shared section "OLSTR_Acero" are copied in, once."""
+    from pyrevit import script as _script
+    try:
+        own = _script.get_config(CONFIG_SECTION)
+        if own.get_option("migrado", u"") == u"1":
+            return
+        old = _script.get_config("OLSTR_Acero")
+        for key in ("splice_on", "splice_max", "splice_laps", "splice_active"):
+            value = old.get_option(key, None)
+            if value not in (None, u"") and not own.has_option(key):
+                own.set_option(key, value)
+        own.set_option("migrado", u"1")
+        _script.save_config()
+    except Exception:
+        pass
+
+
+_own_settings()
 import utils as fw_utils
 
 reload(fw_utils)
@@ -650,7 +675,7 @@ class CimentacionWindow(forms.WPFWindow):
     def _fill_splice(self):
         self._filling_splice = True
         try:
-            settings = su.load_splice_settings()
+            settings = su.load_splice_settings(CONFIG_SECTION)
             self.chk_splice.IsChecked = settings["on"]
             self.txt_splice_max.Text = u"{:g}".format(settings["max"])
             self.lap_boxes, self.lap_checks = su.lap_rows(self.panel_laps, settings, self.splice_changed)
@@ -665,7 +690,7 @@ class CimentacionWindow(forms.WPFWindow):
     def splice_changed(self, sender, args):
         if getattr(self, "_filling_splice", True):
             return
-        su.save_splice_settings(self._splice_from_form())
+        su.save_splice_settings(self._splice_from_form(), CONFIG_SECTION)
         self._build_steel_3d()
 
     def cover_changed(self, sender, args):
@@ -1471,7 +1496,7 @@ def create_closed_stirrup(pts, bar_type, hook, host, normal):
 if window.action == "run":
     bar_types = rc.BarTypes(doc)
     hooks = rc.StirrupHooks(doc)
-    splice = su.splice_for_generation(su.load_splice_settings())
+    splice = su.splice_for_generation(su.load_splice_settings(CONFIG_SECTION))
     failed = []
     t = DB.Transaction(doc, "Acero cimentacion")
     t.Start()

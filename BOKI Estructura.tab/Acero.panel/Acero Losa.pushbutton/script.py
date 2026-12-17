@@ -53,7 +53,30 @@ from System.Windows.Shapes import Ellipse
 
 doc = revit.doc
 FLOORS_BIC = DB.BuiltInCategory.OST_Floors
-CONFIG_SECTION = "OLSTR_Acero"  # the splices set in Acero Viga / Columna
+CONFIG_SECTION = "OLSTR_Acero_Losa"  # its own settings, not shared (2026-12-16)
+
+def _own_settings():
+    """(2026-12-16) This button's own settings section, never shared with
+    another button (a switch turned off in one window turned it off in the
+    others). The first time, the values set so far in the old shared
+    section "OLSTR_Acero" are copied in, once."""
+    try:
+        own = script.get_config(CONFIG_SECTION)
+        if own.get_option("migrado", u"") == u"1":
+            return
+        old = script.get_config("OLSTR_Acero")
+        for key in ("splice_on", "splice_max", "splice_le", "splice_laps", "splice_active"):
+            value = old.get_option(key, None)
+            if value not in (None, u"") and not own.has_option(key):
+                own.set_option(key, value)
+        own.set_option("migrado", u"1")
+        script.save_config()
+    except Exception:
+        pass
+
+
+_own_settings()
+
 BAR_KEYS = [k for k in rs.bar_diameter_keys() if 6 <= rs.BAR_DIAMETERS_MM[k] <= 25]
 MM = rs.BAR_DIAMETERS_MM
 FT = 0.3048

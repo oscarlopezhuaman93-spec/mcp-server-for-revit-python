@@ -11,12 +11,13 @@ import rebar_spec as rs
 CONFIG_SECTION = "OLSTR_Acero"
 
 
-def load_splice_settings():
-    """{"on": bool, "max": m, "laps": {key: cm}, "active": {keys}}."""
+def load_splice_settings(section=None):
+    """{"on": bool, "max": m, "laps": {key: cm}, "active": {keys}}.
+    `section` (optional): the calling button's own settings section."""
     settings = {"on": True, "max": rs.MAX_BAR_LENGTH, "active": set(),
                 "laps": dict((k, float(rs.e060_lap_cm(k))) for k in rs.bar_diameter_keys())}
     try:
-        config = script.get_config(CONFIG_SECTION)
+        config = script.get_config(section or CONFIG_SECTION)
         settings["on"] = (config.get_option("splice_on", u"1") or u"1") == u"1"
         settings["max"] = float(config.get_option("splice_max", u"") or rs.MAX_BAR_LENGTH)
         for pair in (config.get_option("splice_laps", u"") or u"").split(u"|"):
@@ -31,9 +32,9 @@ def load_splice_settings():
     return settings
 
 
-def save_splice_settings(settings):
+def save_splice_settings(settings, section=None):
     try:
-        config = script.get_config(CONFIG_SECTION)
+        config = script.get_config(section or CONFIG_SECTION)
         config.splice_on = u"1" if settings["on"] else u"0"
         config.splice_max = u"{}".format(settings["max"])
         config.splice_laps = u"|".join(u"{}={}".format(k.replace(u'"', u"pulg"), v)
