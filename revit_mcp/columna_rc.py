@@ -1652,15 +1652,33 @@ def _bar_ends(doc, column_spec, key, x, y, section, bottom_column, top_column):
     return ends
 
 
-def _inner_legs_inward(section, column_spec, items):
-    """spec.inner_top_legs_inward for the bars of `section` (2026-12-16)."""
+def _inner_legs_inward(section, column_spec, items, doc=None, bottom_column=None):
+    """spec.inner_top_legs_inward for the bars of `section` (2026-12-16).
+    A bottom leg turned into the new top leg's plane is checked again in
+    the footing (2026-12-17, the user): of the two ways along that plane,
+    the one in concrete - never out of the footing's side."""
     xs = [p[0] for p in section.polygon_m]
     ys = [p[1] for p in section.polygon_m]
+    half_b, half_h = (max(xs) - min(xs)) / 2.0, (max(ys) - min(ys)) / 2.0
+    before = [it[3].get("dir_bottom") for it in items]
     try:
-        spec.inner_top_legs_inward(items, (max(xs) - min(xs)) / 2.0, (max(ys) - min(ys)) / 2.0,
-                                   column_spec.cover_m)
+        spec.inner_top_legs_inward(items, half_b, half_h, column_spec.cover_m)
     except Exception:
-        pass
+        return
+    if doc is None:
+        return
+    for (x, y, key, ends), old in zip(items, before):
+        if ends.get("dir_bottom") == old or not ends.get("leg_bottom"):
+            continue
+        try:
+            d = spec.BAR_DIAMETERS_MM[key] / 1000.0
+            b = leg_toward_concrete(doc, section, bottom_column, x, y, half_b, half_h, ends["leg_bottom"],
+                                    section.z_bottom - (ends.get("anchor", 0.0) - d) / FT,
+                                    axis=ends["dir_top"])
+            if b:
+                ends["dir_bottom"] = b
+        except Exception:
+            pass
 
 
 def leg_pair(doc, x, y, half_b, half_h, bot, top):
@@ -1929,7 +1947,7 @@ def generate_column(doc, column, column_spec, bar_types, hooks, mark, shapes=Non
     height_m = (section.z_top - section.z_bottom) * FT
     items = [(x, y, key, bar_ends(doc, column_spec, key, x, y, section, column, column))
              for x, y, key in (seated_bars(doc, column_spec, bar_types, mark) if longitudinal else [])]
-    _inner_legs_inward(section, column_spec, items)
+    _inner_legs_inward(section, column_spec, items, doc, column)
     for x, y, key, ends in items:
         path = spec.bar_with_ends([(x, y, 0.0), (x, y, height_m)], **ends)
         rebar = Rebar.CreateFromCurves(
@@ -2325,7 +2343,7 @@ def generate_stack(doc, stack, column_spec, bar_types, hooks, mark, shapes=None,
     groups_cache = {}
     plans = []
     items = [(x, y, key, bar_ends(doc, column_spec, key, x, y, base, stack[0], stack[-1])) for x, y, key in bars]
-    _inner_legs_inward(base, column_spec, items)
+    _inner_legs_inward(base, column_spec, items, doc, stack[0])
     for index_bar, (x, y, key) in enumerate(bars):
         d = spec.BAR_DIAMETERS_MM[key] / 1000.0
         ends = items[index_bar][3]
