@@ -1502,13 +1502,21 @@ def _fit_level_leg(doc, column_spec, section, x, y, leg, z_world, axis, step=0.0
     cover = column_spec.cover_m
     near = _solids_near(doc, section.point_m(x, y, z_world - 0.3 / FT), leg + 0.3, 3.0)
 
+    def covered(v, s):
+        # concrete from the cover under it to the cover over it
+        top = _concrete_top(doc, section, x + v[0] * s, y + v[1] * s, z_world - cover / FT, 3.0, near)
+        return top is not None and (top - z_world) * FT >= cover
+
     def holds(v, length):
         n = max(2, int(length / 0.02))
         for k in range(1, n + 1):
             for s in ((length * k / n),) + ((length + cover,) if k == n else ()):
-                # concrete from the cover under it to the cover over it
-                top = _concrete_top(doc, section, x + v[0] * s, y + v[1] * s, z_world - cover / FT, 3.0, near)
-                if top is None or (top - z_world) * FT < cover:
+                # (2026-12-16, the user) a point right on the seam between the
+                # column and the beam framing into it (Revit's two solids meet
+                # there, a hair apart) is no gap: checked again 5 mm either
+                # side. Read as a gap, the leg went the other way, over the
+                # next bars, with the beam right there.
+                if not (covered(v, s) or (covered(v, s - 0.005) and covered(v, s + 0.005))):
                     return False
         return True
     best = None
