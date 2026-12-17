@@ -33,3 +33,22 @@ def test_every_steel_window_has_its_own_folder_and_form():
         folder = os.path.join(PANEL, button + ".pushbutton")
         assert os.path.isfile(os.path.join(folder, "script.py")), button
         assert os.path.isfile(os.path.join(folder, "AceroForm.xaml")), button
+
+
+def test_each_button_has_its_own_settings_section():
+    """(2026-12-16) No two buttons share a pyRevit settings section: a
+    switch turned off in one window (continuous bars) turned it off in the
+    others."""
+    import glob
+    import io
+    import os
+    import re
+    root = os.path.join(os.path.dirname(__file__), "..", "..", "BOKI Estructura.tab")
+    seen = {}
+    for path in glob.glob(os.path.join(root, "*", "*.pushbutton", "script.py")) + \
+            glob.glob(os.path.join(root, "*", "*", "*.pushbutton", "script.py")):
+        text = io.open(path, encoding="utf-8").read()
+        for section in re.findall(r'^CONFIG_SECTION = "([^"]+)"', text, re.M):
+            assert section not in seen, "{} y {} comparten {}".format(seen.get(section), path, section)
+            seen[section] = path
+    assert "OLSTR_Acero" not in seen
