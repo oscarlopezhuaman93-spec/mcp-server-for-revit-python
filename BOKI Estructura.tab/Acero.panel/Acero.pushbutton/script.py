@@ -101,7 +101,9 @@ def load_splice_settings():
     try:
         config = script.get_config(CONFIG_SECTION)
         # on unless turned off: stacked columns / whole beams get continuous bars
-        settings["on"] = (config.get_option("splice_on", u"1") or u"1") == u"1"
+        # (2026-12-16) Acero Columna's own "continuous bars" switch: the shared
+        # splice_on is turned off from Acero Viga / Muro too
+        settings["on"] = (config.get_option("col_splice_on", u"1") or u"1") == u"1"
         settings["max"] = float(config.get_option("splice_max", u"") or rs.MAX_BAR_LENGTH)
         for pair in (config.get_option("splice_le", u"") or u"").split(u"|"):
             if u"=" in pair:
@@ -118,7 +120,7 @@ def load_splice_settings():
 def save_splice_settings(settings):
     try:
         config = script.get_config(CONFIG_SECTION)
-        config.splice_on = u"1" if settings["on"] else u"0"
+        config.col_splice_on = u"1" if settings["on"] else u"0"
         config.splice_max = u"{}".format(settings["max"])
         config.splice_le = u"|".join(u"{}={}".format(k.replace(u'"', u"pulg"), v)
                                        for k, v in sorted(settings["laps"].items()))
