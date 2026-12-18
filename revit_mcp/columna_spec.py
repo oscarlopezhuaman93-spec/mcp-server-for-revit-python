@@ -2121,6 +2121,271 @@ def bar_seat(click, stirrup_outline, stirrup_key, bar_key, snap=BAR_SEAT_SNAP):
     return found[1] if found else None
 
 
+# -- steel on the cover line of a section that is no rectangle (2026-12-18, the user) --
+# Acero Columna only: L, T, trapezoid... with their faces at any angle. The
+# stirrups' outer face lies on the cover line, parallel to the face, and the
+# bars touch the stirrup's inner face.
+COVER_FIT_SNAP = 0.03    # "Ajustar al recubrimiento": a side this close to the cover line goes on it
+COVER_FIT_ANGLE = 12.0   # degrees: a side this parallel to a face follows it
+BAR_FIT_SNAP = 0.04      # ...and a bar this close to its stirrup's inner face touches it
+
+
+def _line_cross(a, b):
+    """Where two lines (point, unit direction) meet; None when (nearly) parallel."""
+    (p, u), (q, v) = a, b
+    det = u[0] * v[1] - u[1] * v[0]
+    if abs(det) < 0.05:
+        return None
+    t = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / det
+    return (p[0] + u[0] * t, p[1] + u[1] * t)
+
+
+def _line_dist(p, line):
+    (q, u) = line
+    return abs((p[0] - q[0]) * u[1] - (p[1] - q[1]) * u[0])
+
+
+def _line_foot(p, line):
+    (q, u) = line
+    t = (p[0] - q[0]) * u[0] + (p[1] - q[1]) * u[1]
+    return (q[0] + u[0] * t, q[1] + u[1] * t)
+
+
+def cover_lines(section_polygon, margin):
+    """The section's faces moved in by `margin`, as lines (point, unit
+    direction): a stirrup goes on along a face's line past an inner corner
+    (an L column's foot)."""
+    pts = drop_collinear(counterclockwise(section_polygon))
+    out = []
+    for k in range(len(pts)):
+        (ax, ay), (bx, by) = pts[k], pts[(k + 1) % len(pts)]
+        length = math.hypot(bx - ax, by - ay)
+        if length < 1e-6:
+            continue
+        ux, uy = (bx - ax) / length, (by - ay) / length
+        out.append(((ax - uy * margin, ay + ux * margin), (ux, uy)))
+    return out
+
+
+def snap_to_cover_lines(point, section_polygon, cover, stirrup_key, wrap=0.0, snap=COVER_SNAP):
+    """A free stirrup corner clicked at `point`: on the meeting point of two
+    cover lines when near one, else on the nearest line within `snap`, else
+    where it was clicked; None out of the cover."""
+    margin = cover + BAR_DIAMETERS_MM[stirrup_key] / 1000.0 + wrap
+    lines = cover_lines(section_polygon, margin)
+    zone = offset_polygon_outward(section_polygon, -margin)
+
+    def inside(p):
+        return point_in_polygon(p, zone) or distance_to_polygon(p, zone) <= 1e-3
+    options = []
+    near = [ln for ln in lines if _line_dist(point, ln) <= snap]
+    for i in range(len(near)):
+        for j in range(i + 1, len(near)):
+            p = _line_cross(near[i], near[j])
+            if p and inside(p) and math.hypot(p[0] - point[0], p[1] - point[1]) <= 1.5 * snap:
+                options.append(p)
+    if not options:
+        options = [p for p in (_line_foot(point, ln) for ln in near) if inside(p)]
+    if options:
+        p = min(options, key=lambda q: math.hypot(q[0] - point[0], q[1] - point[1]))
+        return (round(p[0], 5), round(p[1], 5))
+    return point if inside(point) else None
+
+
+def fit_stirrup_to_cover(points, is_open, section_polygon, cover, stirrup_key, wrap=0.0, snap=COVER_SNAP,
+                         by_corner=False):
+    """The stirrup's corners with every side that runs along a face, within
+    `snap` of its cover line, on that line (parallel to the face, however it
+    leans); the other sides stay on their own line. `by_corner` (a
+    two-point rectangle, drawn square): one end near the line is enough.
+    The points unchanged when nothing is near, or when the result would
+    leave the cover."""
+    pts = clean_polyline(list(points), closed=not is_open)
+    n = len(pts)
+    if n < (2 if is_open else 3):
+        return list(points)
+    faces = cover_lines(section_polygon, cover + BAR_DIAMETERS_MM[stirrup_key] / 1000.0 + wrap)
+    least = math.cos(math.radians(COVER_FIT_ANGLE))
+    sides, moved = [], False
+    for k in range(n - 1 if is_open else n):
+        a, b = pts[k], pts[(k + 1) % n]
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        u = ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
+        best = None
+        for face in faces:
+            if abs(u[0] * face[1][0] + u[1] * face[1][1]) < least:
+                continue
+            da, db = _line_dist(a, face), _line_dist(b, face)
+            if (min(da, db) if by_corner else max(da, db)) <= snap and (best is None or da + db < best[0]):
+                best = (da + db, face)
+        moved = moved or best is not None
+        sides.append(best[1] if best else (a, u))
+    if not moved:
+        return list(points)
+    out = []
+    for k in range(n):
+        if is_open and k in (0, n - 1):
+            out.append(_line_foot(pts[k], sides[0 if k == 0 else -1]))
+            continue
+        before, after = sides[k - 1], sides[k % len(sides)]
+        out.append(_line_cross(before, after) or _line_foot(pts[k], after))
+    out = [(round(x, 5), round(y, 5)) for x, y in out]
+    try:
+        if stirrup_inside_cover(out, [], stirrup_key, wrap, section_polygon, cover, is_open=is_open):
+            return out
+    except SpecError:
+        pass
+    return list(points)
+
+
+def _seat_sides(poly, wrap, is_open, bar_radius, bend_radius):
+    """[(a, b)] the line of a bar's center against each side of a stirrup,
+    and [corner] its seat in each bend (moved in to touch the bend's inner
+    face; a closed stirrup's bars are seated so when drawn and generated)."""
+    offset = offset_polyline_outward if is_open else offset_polygon_outward
+    pts = clean_polyline(list(poly), closed=not is_open)
+    pts = offset(pts, wrap - bar_radius)
+    n = len(pts)
+    sides = [(pts[k], pts[(k + 1) % n]) for k in range(n - 1 if is_open else n)]
+    corners = []
+    for k in range(1, n - 1) if is_open else range(n):
+        c = pts[k]
+        if is_open and bend_radius > bar_radius:
+            e = (bend_radius - bar_radius) * (1.0 - math.sqrt(0.5))
+            x, y = c
+            for o in (pts[k - 1], pts[(k + 1) % n]):
+                d = math.hypot(o[0] - c[0], o[1] - c[1])
+                x, y = x + e * (o[0] - c[0]) / d, y + e * (o[1] - c[1]) / d
+            c = (x, y)
+        corners.append(c)
+    return sides, corners
+
+
+def seat_bar_on_stirrups(click, bar_key, bars, stirrups, snap=BAR_PLACE_SNAP, align=BAR_ALIGN_SNAP):
+    """A bar clicked at `click`, against the inner face of the nearest
+    stirrup, open ones too: [(points, wrap, is_open, bend inner radius)].
+    In a bend near one; where two stirrups cross, touching both; along a
+    leaning face it keeps its height (its x on a flat one), lined up with
+    the bars already placed. None when no stirrup is within `snap`."""
+    rb = BAR_DIAMETERS_MM[bar_key] / 2000.0
+    sides, corners = [], []
+    for poly, wrap, is_open, bend in stirrups:
+        try:
+            s, c = _seat_sides(poly, wrap, is_open, rb, bend)
+        except (SpecError, ZeroDivisionError):
+            continue
+        sides += s
+        corners += c
+
+    def far(p):
+        return math.hypot(p[0] - click[0], p[1] - click[1])
+    near = [c for c in corners if far(c) <= snap * 0.7]
+    if near:
+        return min(near, key=far)
+    found = []
+    for a, b in sides:
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if length < 1e-6:
+            continue
+        line = (a, ((b[0] - a[0]) / length, (b[1] - a[1]) / length))
+        p = _line_foot(click, line)
+        t = (p[0] - a[0]) * line[1][0] + (p[1] - a[1]) * line[1][1]
+        if -0.005 <= t <= length + 0.005 and far(p) <= snap:
+            found.append((far(p), a, b, line, p))
+    if not found:
+        return None
+    found.sort(key=lambda f: f[0])
+    _, a, b, line, p = found[0]
+    for _, _, _, other, _ in found[1:]:
+        q = _line_cross(line, other)
+        if q and far(q) <= snap * 0.7:
+            return q
+    u = line[1]
+    axis = 1 if abs(u[1]) > abs(u[0]) else 0  # the coordinate kept: y on a steep face, x on a flat one
+    value = _align(click[axis], [bar[axis] for bar in bars], align)
+    value = max(min(a[axis], b[axis]), min(max(a[axis], b[axis]), value))
+    t = (value - a[axis]) / u[axis]
+    return (a[0] + u[0] * t, a[1] + u[1] * t)
+
+
+def fit_design_to_cover(design, section_polygon, cover, key_of, bend_of, snap=COVER_FIT_SNAP):
+    """"Ajustar al recubrimiento" (2026-12-18): the drawn stirrups with the
+    sides near the cover line on it, the bars against their stirrups' inner
+    face, the ties still on their bars. `key_of(kind)`: the stirrup's
+    diameter, `bend_of(key)`: its bend's inner radius (m). Returns (new
+    design, stirrups moved, bars moved); the drawing given is not touched."""
+    bars = list(design["bars"])
+    stirrups, hit = [], 0
+    for kind, poly, wrap, is_open in design["stirrups"]:
+        wrap = wrap_radius(poly, bars) if wrap is None else wrap
+        new = fit_stirrup_to_cover(poly, is_open, section_polygon, cover, key_of(kind), wrap, snap)
+        if _far_points(new, poly):
+            hit += 1
+            stirrups.append((kind, new, wrap, is_open))
+        else:
+            stirrups.append((kind, list(poly), wrap, is_open))
+    seats = [(poly, wrap, is_open, bend_of(key_of(kind))) for kind, poly, wrap, is_open in stirrups]
+    # against the perimeter first: an inner stirrup drawn round a bar always touches it
+    lines = [cover_lines(section_polygon, cover + BAR_DIAMETERS_MM[key_of(s[0])] / 1000.0 + s[2]) for s in stirrups]
+    outer = [seat for seat, (_, poly, _, _), faces in zip(seats, stirrups, lines)
+             if any(_line_dist(poly[k], f) < 1e-3 and _line_dist(poly[(k + 1) % len(poly)], f) < 1e-3
+                    for k in range(len(poly)) for f in faces)]
+    placed, moves, count = [], {}, 0
+    for k, (x, y, key) in enumerate(bars):
+        new = (seat_bar_on_stirrups((x, y), key, [], outer, BAR_FIT_SNAP, 0.0)
+               or seat_bar_on_stirrups((x, y), key, [], seats, BAR_FIT_SNAP, 0.0))
+        rb = BAR_DIAMETERS_MM[key] / 2000.0
+        others = placed + bars[k + 1:]
+        if new is None or any(math.hypot(new[0] - ox, new[1] - oy) < rb + BAR_DIAMETERS_MM[ok] / 2000.0
+                              for ox, oy, ok in others):
+            new = (x, y)  # nothing near, or another bar is there
+        new = (round(new[0], 5), round(new[1], 5))
+        if math.hypot(new[0] - x, new[1] - y) > 1e-4:
+            count += 1
+            moves[(round(x, 4), round(y, 4))] = new
+        else:
+            new = (x, y)
+        placed.append((new[0], new[1], key))
+
+    def follow(p):
+        return moves.get((round(p[0], 4), round(p[1], 4)), p)
+    out = dict(design)
+    out["bars"] = placed
+    out["ties"] = [(kind, follow(a), follow(b)) for kind, a, b in design["ties"]]
+    out["stirrups"] = []
+    for (kind, poly, wrap, is_open), (_, old, _, _) in zip(stirrups, design["stirrups"]):
+        if not _far_points(poly, old):  # an inner stirrup goes with the bars it wraps
+            poly = [follow(p) for p in poly]
+        out["stirrups"].append((kind, poly, wrap, is_open))
+    return out, hit, count
+
+
+def _far_points(a, b, tol=1e-4):
+    return len(a) != len(b) or any(math.hypot(p[0] - q[0], p[1] - q[1]) > tol for p, q in zip(a, b))
+
+
+def shared_sides(line, is_open, other, other_open, gap, least=0.03):
+    """The stretches [(a, b)] of `line` (a stirrup's centerline) running over
+    another stirrup's side: in plan one hides the other."""
+    out = []
+    n, m = len(line), len(other)
+    for k in range(n - 1 if is_open else n):
+        a, b = line[k], line[(k + 1) % n]
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if length < 1e-6:
+            continue
+        u = ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
+        for j in range(m - 1 if other_open else m):
+            c, d = other[j], other[(j + 1) % m]
+            if _line_dist(c, (a, u)) > gap or _line_dist(d, (a, u)) > gap:
+                continue
+            t = sorted((p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1] for p in (c, d))
+            t0, t1 = max(0.0, t[0]), min(length, t[1])
+            if t1 - t0 >= least:
+                out.append(((a[0] + u[0] * t0, a[1] + u[1] * t0), (a[0] + u[0] * t1, a[1] + u[1] * t1)))
+    return out
+
+
 # The diameters the weight table adds are known from the start (parse_diameter).
 try:
     weight_table()

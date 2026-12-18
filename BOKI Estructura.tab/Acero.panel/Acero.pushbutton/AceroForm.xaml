@@ -316,6 +316,8 @@
                               ToolTip="Estribo y Grapa: el di&#225;metro de la configuraci&#243;n de estribos (borde o confinamiento)."/>
                     <Button Content="Deshacer" Width="70" Margin="0,0,4,0" Click="undo_click"/>
                     <Button Content="Limpiar" Width="65" Margin="0,0,4,0" Click="clear_click"/>
+                    <Button Content="Ajustar al recubrimiento" Padding="8,0" Margin="0,0,4,0" Click="cover_fit_click"
+                            ToolTip="Pega al recubrimiento (l&#237;nea discontinua) los estribos dibujados a 3 cm o menos, y apoya las barras en la cara interior del estribo."/>
                 </WrapPanel>
                 <WrapPanel DockPanel.Dock="Top" x:Name="wrap_shape" Margin="0,0,0,4">
                     <TextBlock Text="Estribo: " VerticalAlignment="Center"/>

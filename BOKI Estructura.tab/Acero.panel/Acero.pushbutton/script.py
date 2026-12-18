@@ -1555,6 +1555,8 @@ class AceroWindow(forms.WPFWindow):
                     self._side_labels(frame, outline, closed=not is_open)
                 except rs.SpecError:
                     pass
+        if self._leaning_section() is not None:
+            self._draw_shared_sides(frame, bars, scale, color)
         tie_styles = rs.design_shapes(self.design, "ties")
         for (kind, a, b), style in zip(self.design["ties"], tie_styles):
             key = self._family_key(kind)
@@ -1634,6 +1636,24 @@ class AceroWindow(forms.WPFWindow):
             self._views_sig = signature
             self._refresh_views()
 
+    def _draw_shared_sides(self, frame, bars, scale, color):
+        """Where a stirrup runs over an earlier one along the same face, the
+        one below shown dashed in its color (2026-12-18)."""
+        lines = []
+        for kind, poly, wrap, is_open in self.design["stirrups"]:
+            key = self._family_key(kind)
+            ds = rs.BAR_DIAMETERS_MM[key] / 1000.0
+            try:
+                line = rs.stirrup_centerline(poly, bars, key, wrap, is_open)
+            except rs.SpecError:
+                continue
+            for other_kind, other, other_open in lines:
+                if other_kind == kind:
+                    continue  # same color: nothing to tell apart
+                for a, b in rs.shared_sides(line, is_open, other, other_open, ds / 2.0):
+                    self._polyline(frame, [a, b], color(other_kind), max(1.5, ds * scale * 0.45), dash=True)
+            lines.append((kind, line, is_open))
+
     def _bend_d(self, key):
         """The inner bend diameter (m) of the project's stirrup bar type of
         that diameter (as generated), else 4 db."""
@@ -1678,6 +1698,45 @@ class AceroWindow(forms.WPFWindow):
             return None
         return rs.cover_bounds(section.polygon_m, cover)
 
+    def _leaning_section(self):
+        """The active type's section when it is neither a rectangle nor a
+        circle (an L, faces at an angle...): its steel follows the cover
+        line, face by face (2026-12-18). None otherwise."""
+        t = self.by_id.get(self.state.active)
+        section = t.section if t else None
+        if section is None or section.is_rectangle or getattr(section, "is_circle", False):
+            return None
+        return section
+
+    def cover_fit_click(self, sender, args):
+        """"Ajustar al recubrimiento": the drawn stirrups onto the cover line
+        and the bars against them (rs.fit_design_to_cover)."""
+        t = self.by_id.get(self.state.active)
+        section = t.section if t else None
+        cover = self._cover_m()
+        if section is None or cover is None:
+            return
+        if getattr(section, "is_circle", False):
+            self._status(u"La columna circular ya va sobre su recubrimiento.", error=False)
+            return
+        self.draft = []
+        try:
+            new, stirrups, bars = rs.fit_design_to_cover(
+                self.design, section.polygon_m, cover, self._family_key, lambda key: self._bend_d(key) / 2.0)
+        except rs.SpecError as e:
+            self._status(u"{}".format(e))
+            return
+        if not stirrups and not bars:
+            self._status(u"Todo está ya sobre el recubrimiento (o a más de 3 cm de él).", error=False)
+        else:
+            self._push_undo()
+            self.design = new
+            self._status(u"Ajustado al recubrimiento: {} estribo(s) y {} barra(s). Deshacer lo revierte.".format(
+                stirrups, bars), error=False)
+        self.sel_bar = None
+        self._select(None)
+        self.redraw()
+
     def _cover_m(self):
         try:
             return float((self.txt_cover.Text or u"").replace(u",", u".")) / 100.0
@@ -1699,6 +1758,14 @@ class AceroWindow(forms.WPFWindow):
         cover = self._cover_m()
         if section is None or cover is None:
             return point
+        if not on_bar and self._leaning_section() is not None:
+            # (2026-12-18, the user) no rectangle: onto the cover line, whatever its angle
+            try:
+                return rs.snap_to_cover_lines(point, section.polygon_m, cover,
+                                              self._family_key(self.kind_for["stirrup"]),
+                                              rs.wrap_radius(list(self.draft), self.design["bars"]))
+            except rs.SpecError:
+                return None
         radius = 0.0
         if on_bar:
             for x, y, key in self.design["bars"]:
@@ -1748,6 +1815,14 @@ class AceroWindow(forms.WPFWindow):
         """Two-point stirrup between corners a and b, with its sides that
         reach (or nearly reach) the cover line placed on it."""
         rect = self._rect(a, b)
+        leaning, cover = self._leaning_section(), self._cover_m()
+        if rect is not None and leaning is not None and cover is not None:
+            wrap = rs.wrap_radius(rect, self.design["bars"])
+            try:
+                return rs.fit_stirrup_to_cover(rect, False, leaning.polygon_m, cover,
+                                               self._family_key(self.kind_for["stirrup"]), wrap, by_corner=True)
+            except rs.SpecError:
+                return rect
         bounds = self._cover_bounds()
         if rect is None or bounds is None:
             return rect
@@ -2432,6 +2507,8 @@ class AceroWindow(forms.WPFWindow):
         if self._tool() == "bar" and not on_bar:
             # preview where the bar will go (against a stirrup, lined up)
             cursor = self._place_bar(self.to_m(frame, args.GetPosition(self.canvas)))
+        elif not on_bar and self._tool() in ("stirrup", "rect") and self._leaning_section() is not None:
+            cursor = self._accept_vertex(cursor, False) or cursor  # shown on the cover line, where it will go
         if cursor == self.cursor_m:
             return  # same snapped point: nothing to redraw
         self.cursor_m = cursor
@@ -2466,6 +2543,9 @@ class AceroWindow(forms.WPFWindow):
                     self.draft[-1] = (point[0] if abs(point[0] - px) <= 0.01 else px,
                                       point[1] if abs(point[1] - py) <= 0.01 else py)
             corner = self._accept_vertex(point, on_bar)
+            if (corner is not None and len(self.draft) >= 3 and self._leaning_section() is not None
+                    and abs(corner[0] - self.draft[0][0]) <= 0.01 and abs(corner[1] - self.draft[0][1]) <= 0.01):
+                corner = self.draft[0]  # back on the first corner: closes it
             if corner is None:
                 self._status(u"Fuera del recubrimiento: haz clic dentro de la linea punteada.")
             elif tool == "stirrup":
@@ -2527,6 +2607,12 @@ class AceroWindow(forms.WPFWindow):
             pts = [p if (round(p[0], 6), round(p[1], 6)) in bar_points
                    else self._clamp_free(p, wrap, key, section, cover) for p in pts]
         pts = rs.clean_polyline(pts, closed=not is_open)
+        if self._leaning_section() is not None and cover is not None and not wrap:
+            # its sides along the faces, however they lean (2026-12-18)
+            try:
+                pts = rs.fit_stirrup_to_cover(pts, is_open, section.polygon_m, cover, self._family_key(kind), 0.0)
+            except rs.SpecError:
+                pass
         if len(pts) < (2 if is_open else 3):
             self._status(u"El estribo necesita mas puntos (quedaron en linea recta).")
             return False
@@ -2656,6 +2742,15 @@ class AceroWindow(forms.WPFWindow):
         """Where a new bar goes (rs.place_bar): against the inner face of
         the nearest closed stirrup (in its corner near one), lined up with
         the bars already placed."""
+        if self._leaning_section() is not None:
+            # (2026-12-18) leaning faces and open stirrups too
+            seats = []
+            for kind, poly, wrap, is_open in self.design["stirrups"]:
+                seats.append((poly, rs.wrap_radius(poly, self.design["bars"]) if wrap is None else wrap, is_open,
+                              self._bend_d(self._family_key(kind)) / 2.0))
+            seat = rs.seat_bar_on_stirrups(click_m, self.bar_key, self.design["bars"], seats)
+            if seat:
+                return (round(seat[0], 5), round(seat[1], 5))
         stirrups = []
         for kind, poly, wrap, is_open in self.design["stirrups"]:
             if is_open:
