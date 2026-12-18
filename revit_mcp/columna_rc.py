@@ -1282,6 +1282,7 @@ def column_above(doc, column, section, same_type=False):
 
 
 REVIT_MAX_BAR_M = 10.95  # Revit's longest bar (36 ft), anchorage and legs included
+FORCED_LAP = u"Empalme E.060"  # how generate_stack's warning of a splice nobody marked starts
 FOUNDATION_COVER_M = 0.075  # on the ground: the bar stops over the bottom mesh
 
 
@@ -2342,6 +2343,7 @@ def generate_stack(doc, stack, column_spec, bar_types, hooks, mark, shapes=None,
             group_of[k] = rank % 2
     groups_cache = {}
     plans = []
+    forced = {}  # diameter -> (longest bar, lap): spliced though not marked
     items = [(x, y, key, bar_ends(doc, column_spec, key, x, y, base, stack[0], stack[-1])) for x, y, key in bars]
     _inner_legs_inward(base, column_spec, items, doc, stack[0])
     for index_bar, (x, y, key) in enumerate(bars):
@@ -2352,10 +2354,9 @@ def generate_stack(doc, stack, column_spec, bar_types, hooks, mark, shapes=None,
         if lap is None and developed > REVIT_MAX_BAR_M:
             # Revit won't take a bar this long ("totalmente fuera de su
             # anfitrion"): spliced anyway, with the E.060 lap
+            # (2026-12-18, the user's choice) and said so, once per diameter
             lap = spec.e060_lap_cm(key) / 100.0
-            warnings.append(u"Barras de {}: {:.2f} m supera el maximo de Revit ({:.2f} m); se empalmaron con "
-                            u"{:.2f} m (E.060). Marca el diametro en '4. Empalme' para elegir el empalme."
-                            .format(key, developed, REVIT_MAX_BAR_M, lap))
+            forced[key] = max(forced.get(key, (0.0, lap)), (developed, lap))
         if lap is None:  # this diameter isn't spliced: one bar
             if total > splice["max"] + 1e-6:
                 warnings.append(u"Barras de {}: {:.2f} m sin empalme (diametro no marcado para empalmar)"
@@ -2392,6 +2393,8 @@ def generate_stack(doc, stack, column_spec, bar_types, hooks, mark, shapes=None,
                 side = out[0] * leg_dir[0] + out[1] * leg_dir[1] or 1.0
             inward = (-leg_dir[0], -leg_dir[1]) if side > 0 else (leg_dir[0], leg_dir[1])
         plans.append((x, y, key, d, ends, lap, pieces, inward))
+    warnings += [u"{} Ø{}: barra de {:.2f} m, traslape de {:.2f} m".format(FORCED_LAP, key, longest, lap)
+                 for key, (longest, lap) in sorted(forced.items())]
     # the stirrups, closer along the laps (_lap_extra): each lap is the top
     # `lap` of a piece that goes on
     zones = []

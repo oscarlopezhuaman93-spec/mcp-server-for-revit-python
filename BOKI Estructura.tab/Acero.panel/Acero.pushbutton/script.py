@@ -2270,7 +2270,8 @@ class AceroWindow(forms.WPFWindow):
         splice = splice_for_generation(self._splice_from_form()) if hasattr(self, "lap_boxes") else None
         bar_paths, laps = None, []
         try:
-            bar_paths, laps = self._stack_laps(splice, segments, bars, top, messages)
+            bar_paths, laps = self._stack_laps(splice, segments, bars, top, messages,
+                                               rs.read_json_setting(f["ends"]))
         except Exception as e:  # the laps' preview only: the views are drawn without it
             bar_paths, laps = None, []
             _log_error(e)
@@ -2281,14 +2282,31 @@ class AceroWindow(forms.WPFWindow):
         return self._views_end(f, ends, first, last, base, bars, bar_paths, laps, top, messages,
                                neighbors, segments, loops)
 
-    def _stack_laps(self, splice, segments, bars, top, messages):
+    def _stack_laps(self, splice, segments, bars, top, messages, ends=None):
         """(bar paths, laps) of stacked columns with continuous bars, as
         rc.generate_stack cuts them; (None, []) otherwise."""
         bar_paths, laps = None, []
         if splice and len(segments) > 1:
             # a list, not a generator: IronPython fails on this generator inside
             # the window ("Sequence contains no elements", reproduced live)
-            unspliced = sorted(set([k for _, _, k in bars if k not in splice["laps"]]))
+            ends = ends or {}
+            anchor = segments[0].get("anchor")
+            extra = {}  # diameter -> (m under the base, m past the top) of its developed bar
+            for k in set([b[2] for b in bars]):
+                below = 0.0 if anchor is None else anchor + rs.leg_m((ends.get("bot") or {}).get(k))
+                leg = rs.leg_m((ends.get("top") or {}).get(k)) if segments[-1].get("leg_top") is not None else 0.0
+                extra[k] = (below, leg)
+            # longer than Revit's longest bar: spliced with the E.060 lap, marked or
+            # not (2026-12-18, the user's choice; as rc.generate_stack)
+            cut = dict(splice["laps"])
+            forced = sorted([k for k in extra if k not in cut and top + sum(extra[k]) > rc.REVIT_MAX_BAR_M])
+            for k in forced:
+                cut[k] = rs.e060_lap_cm(k) / 100.0
+            if forced:
+                messages.append(u"Se empalmarán con la E.060 (Revit no admite barras de más de {:.2f} m): {}".format(
+                    rc.REVIT_MAX_BAR_M, u", ".join([u"Ø{} de {:.2f} m, traslape {:.2f} m".format(
+                        k, top + sum(extra[k]), cut[k]) for k in forced])))
+            unspliced = sorted(set([k for _, _, k in bars if k not in cut]))
             if unspliced and top > splice["max"] + 1e-6:
                 messages.append(u"Sin empalme (diametro no marcado): barras de {} de {:.2f} m".format(
                     u", ".join(unspliced), top))
@@ -2297,11 +2315,13 @@ class AceroWindow(forms.WPFWindow):
             order = sorted(range(len(bars)), key=lambda k: math.atan2(bars[k][1], bars[k][0]))
             group_of = dict((k, rank % 2) for rank, k in enumerate(order))  # as rc.generate_stack
             for index_bar, (x, y, key) in enumerate(bars):
-                lap = splice["laps"].get(key, 0.0)
+                lap = cut.get(key, 0.0)
                 pieces = [(0.0, top)]
                 if lap:
-                    by_group, lap, found = rs.column_splice_groups(0.0, top, stories, lap, splice["max"])
-                    pieces = by_group[group_of[index_bar]]
+                    below, above = extra[key]
+                    above = max(0.0, above - 0.05)  # the leg bends under the top cover
+                    by_group, lap, found = rs.column_splice_groups(-below, top + above, stories, lap, splice["max"])
+                    pieces = [(max(a, 0.0), min(b, top)) for a, b in by_group[group_of[index_bar]]]
                     messages.extend([m for m in found if m not in messages])
                 d = rs.BAR_DIAMETERS_MM[key] / 1000.0
                 for i, (a, b) in enumerate(pieces):
@@ -3100,6 +3120,22 @@ if empty and not dry_run:
         revit.uidoc.Selection.SetElementIds(List[DB.ElementId]([c.Id for c in empty]))
     except Exception:
         pass
+# (2026-12-18, the user's choice) bars past Revit's longest one are spliced
+# with the E.060 lap though their diameter isn't marked - and it is said
+spliced = {}
+for w in warnings:
+    if rc.FORCED_LAP in w:
+        head, what = w.split(rc.FORCED_LAP, 1)
+        spliced.setdefault(what.strip(), []).append(head.rstrip(u": "))
+if spliced:
+    lines = [u"{}\n   {}".format(what, u"; ".join(where[:4]) + (
+        u" (y {} más)".format(len(where) - 4) if len(where) > 4 else u"")) for what, where in sorted(spliced.items())]
+    forms.alert(u"Se empalmaron barras longitudinales con el traslape de la norma E.060, porque Revit no admite "
+                u"barras de más de {:.2f} m:\n\n- {}{}\n\nPara elegir otro traslape, marca el diámetro en la "
+                u"pestaña Empalmes y vuelve a generar.".format(
+                    rc.REVIT_MAX_BAR_M, u"\n- ".join(lines[:8]),
+                    u"\n(y {} más)".format(len(lines) - 8) if len(lines) > 8 else u""),
+                title="Acero Columna - empalmes", warn_icon=False)
 if failed:
     more = u"\n(y {} avisos mas)".format(len(failed) - 12) if len(failed) > 12 else u""
     forms.alert(u"Revisar:\n- " + u"\n- ".join(failed[:12]) + more, title="Acero")
