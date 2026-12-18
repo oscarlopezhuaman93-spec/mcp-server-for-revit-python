@@ -3088,6 +3088,7 @@ try:
             pb.update_progress(count, len(with_spec))
 
     doc.Regenerate()  # bar lengths are only known after a regeneration
+    rc.wake_lengths(doc, [item[0] for _, _, made in done for item in made])
     for column, type_name, created in done:
         kg, bars, sticks = rc.record_weight(column, created)
         if sticks:

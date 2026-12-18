@@ -2457,6 +2457,24 @@ def _centerline_points(rebar):
     return points
 
 
+def wake_lengths(doc, rebars):
+    """Bars just made whose length Revit still gives as 0 (it fills it in
+    much later, so EA_Peso_Acero_kg counted the stirrups alone, 2026-12-18):
+    moved 1 cm and back, which makes Revit work it out. Inside an active
+    Transaction. Returns how many are still at 0."""
+    from System.Collections.Generic import List as _List
+    asleep = [r for r in rebars if r.IsValidObject and r.TotalLength == 0]
+    if not asleep:
+        return 0
+    ids = _List[DB.ElementId]([r.Id for r in asleep])
+    step = DB.XYZ(0.01 / FT, 0, 0)
+    DB.ElementTransformUtils.MoveElements(doc, ids, step)
+    doc.Regenerate()
+    DB.ElementTransformUtils.MoveElements(doc, ids, step.Negate())
+    doc.Regenerate()
+    return len([r for r in asleep if r.TotalLength == 0])
+
+
 def record_weight(column, created):
     """Steel weight of the bars `generate_column` created (after a
     Regenerate), written to EA_Peso_Acero_kg. Returns ({kind: kg},
