@@ -2303,9 +2303,9 @@ class AceroWindow(forms.WPFWindow):
             for k in forced:
                 cut[k] = rs.e060_lap_cm(k) / 100.0
             if forced:
-                messages.append(u"Se empalmarán con la E.060 (Revit no admite barras de más de {:.2f} m): {}".format(
-                    rc.REVIT_MAX_BAR_M, u", ".join([u"Ø{} de {:.2f} m, traslape {:.2f} m".format(
-                        k, top + sum(extra[k]), cut[k]) for k in forced])))
+                messages.append(u"Barras de {:.2f} m: se empalman con la E.060 ({})".format(
+                    max([top + sum(extra[k]) for k in forced]),
+                    u", ".join([u"Ø{} {:.2f} m".format(k, cut[k]) for k in forced])))
             unspliced = sorted(set([k for _, _, k in bars if k not in cut]))
             if unspliced and top > splice["max"] + 1e-6:
                 messages.append(u"Sin empalme (diametro no marcado): barras de {} de {:.2f} m".format(
