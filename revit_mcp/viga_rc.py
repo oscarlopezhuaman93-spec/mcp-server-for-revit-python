@@ -315,8 +315,11 @@ class ColumnSpec(object):
             return
         if not (self.design and self.design["bars"]):
             raise spec.SpecError(u"dibuja las barras longitudinales de la seccion (o usa Automatico)")
-        if not self.design["stirrups"] and not self.design.get("circ"):
-            raise spec.SpecError(u"dibuja al menos el estribo de borde")
+        # (2026-12-18, the user) a crosstie alone is a beam's stirrup too (a
+        # VA 15x20 with one S of 180 degrees round its two bars)
+        if not self.design["stirrups"] and not self.design["ties"] and not self.design.get("circ"):
+            raise spec.SpecError(u"dibuja al menos el estribo de borde o una grapa")
+        self.design = spec.ties_as_edge(self.design, self.confinement is not None)
         kinds = [st[0] for st in self.design["stirrups"]] + [t[0] for t in self.design["ties"]]
         if spec.KIND_CONFINEMENT in kinds and self.confinement is None:
             raise spec.SpecError(

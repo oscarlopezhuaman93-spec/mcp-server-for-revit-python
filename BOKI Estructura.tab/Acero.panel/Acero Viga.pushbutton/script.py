@@ -4573,6 +4573,8 @@ class AceroWindow(forms.WPFWindow):
         shape = self.active_shape
         rs.add_item(self.design, "ties", (self.kind_for["tie"], a, b),
                     shape["name"] if shape and shape["tie"] else self._tie_style())
+        # crossties alone, no confinement distribution: the beam's edge steel
+        self.design = rs.ties_as_edge(self.design, bool((self._get_form().get("conf_dist") or u"").strip()))
 
     def _tie_style(self):
         """The crosstie type chosen in "Grapa:": rs.TIE_C / rs.TIE_S (180-

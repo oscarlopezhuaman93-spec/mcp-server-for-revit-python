@@ -1443,6 +1443,15 @@ def rect_from_measures(width, height, to_left, to_bottom, section_polygon, stirr
     return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 
 
+def ties_as_edge(design, has_confinement):
+    """(2026-12-18) The design with its crossties as edge steel when they are
+    all the transverse steel drawn and no confinement distribution is given:
+    they then take the edge settings. Anything else: as it is."""
+    if has_confinement or design["stirrups"] or design.get("circ") or not design["ties"]:
+        return design
+    return dict(design, ties=[(KIND_EDGE, a, b) for _, a, b in design["ties"]])
+
+
 def tie_centerline(start, end, bars, stirrup_key):
     """A crosstie drawn from one bar center to another, lengthened at each
     end to the far side of that bar (where its hook wraps it)."""

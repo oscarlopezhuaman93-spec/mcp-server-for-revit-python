@@ -22,6 +22,7 @@ section center; s along the axis from the line start. Meters.
 Runs inside Revit's IronPython engine - no f-strings.
 """
 import math
+import unicodedata
 
 from pyrevit import DB
 from Autodesk.Revit.DB.Structure import Rebar, RebarHookOrientation, RebarStyle
@@ -258,8 +259,11 @@ class BeamLine(object):
         reference section). `variable`: a haunch - the depth changes along
         the beam."""
         by_s = {}
+        soffits, crowns = set(), set()  # (s, y) of the vertices of the real bottom and top faces
         for element in self.elements:
             for solid in rc._solids(element.get_Geometry(DB.Options())):
+                for face in solid.Faces:
+                    self._face_stations(face, soffits, crowns)
                 for edge in solid.Edges:
                     curve = edge.AsCurve()
                     for k in (0, 1):
@@ -292,6 +296,14 @@ class BeamLine(object):
         if not self.section.is_rectangle:
             bottom = [(s, y) for s, y in bottom if not _corner(y, self.ref_bottom)]
             top = [(s, y) for s, y in top if not _corner(y, self.ref_top)]
+        # (2026-12-18) a point off the reference section counts only when it is
+        # a vertex of a face looking that way: the ledge, a mm wide, that a slab
+        # cut leaves in the beam's side (no bottom vertex at that s) was read
+        # as its bottom, and the elevation showed a peak in a straight beam
+        bottom = [(s, y) for s, y in bottom
+                  if abs(y - self.ref_bottom) <= 0.03 or self._on_face(s, y, soffits)]
+        top = [(s, y) for s, y in top
+               if abs(y - self.ref_top) <= 0.03 or self._on_face(s, y, crowns)]
         self.bottom_points = bottom or [(0.0, self.ref_bottom)]
         self.top_points = top or [(0.0, self.ref_top)]
         # a haunch changes the depth along a stretch (two points or more of a
@@ -308,6 +320,30 @@ class BeamLine(object):
         if self.sloped:  # its plumb-cut ends aren't a haunch: one section all along
             self.bottom_points, self.top_points = [(0.0, self.ref_bottom)], [(0.0, self.ref_top)]
             self.variable, self.breaks = False, [0.0]
+
+    def _face_stations(self, face, soffits, crowns):
+        """Adds the (s, y) of the face's vertices to `soffits` when it looks
+        down, to `crowns` when it looks up (a curved face: to both). A sliver
+        under 10 cm2 is what a join's cut leaves, no face of the beam."""
+        if face.Area * FT * FT < 0.001:
+            return
+        into = (soffits, crowns)
+        if isinstance(face, DB.PlanarFace):
+            slope = face.FaceNormal.DotProduct(self.section.up)
+            if abs(slope) < 0.1:
+                return  # a side or an end
+            into = (soffits,) if slope < 0 else (crowns,)
+        for loop in face.EdgeLoops:
+            for edge in loop:
+                curve = edge.AsCurve()
+                for k in (0, 1):
+                    _, y, s = self.local(curve.GetEndPoint(k))
+                    for stations in into:
+                        stations.add((s, y))
+
+    @staticmethod
+    def _on_face(s, y, stations):
+        return any(abs(s - a) <= 0.005 and abs(y - b) <= 0.005 for a, b in stations)
 
     def depth_at(self, s):
         """(bottom, top) of the section at s (local y)."""
@@ -507,6 +543,30 @@ def _is_vigueta_type(element):
     return any(w in names for w in VIGUETA_WORDS)
 
 
+# an infill wall's type (no accents, capitals: see _plain)
+INFILL_WORDS = (u"TABIQU", u"LADRILLO", u"ALBANILER", u"DRYWALL")
+
+
+def _plain(text):
+    """Capitals without accents: 'Tabiquer\u00eda' -> 'TABIQUERIA'."""
+    return u"".join(c for c in unicodedata.normalize("NFD", text or u"") if not unicodedata.combining(c)).upper()
+
+
+def _is_infill_wall(wall):
+    """(2026-12-18) A partition of bricks or drywall: it bears nothing, so it
+    is no support of the beam it fills under, even where it was modelled
+    running up into the beam (the cantilever of TP02 was lost). A wall marked
+    as bearing in Revit, or any other type of wall, stays a support."""
+    try:
+        usage = wall.get_Parameter(DB.BuiltInParameter.WALL_STRUCTURAL_SIGNIFICANT)
+        if usage is not None and usage.AsInteger() == 1:
+            return False
+        name = _plain(rc.element_name(wall.Document.GetElement(wall.GetTypeId())))
+    except Exception:
+        return False
+    return any(w in name for w in INFILL_WORDS)
+
+
 def is_vigueta(line):
     """A vigueta (a masonry wall's confining beam): its family or type named
     so. It rests on the columnetas at its sides only - the wall it sits on
@@ -655,6 +715,8 @@ def line_supports(doc, line, reach_m=SUPPORT_REACH_M, mirror=True):
                      .WherePasses(DB.BoundingBoxIntersectsFilter(outline)))
         for element in collector:
             if element_id_value(element.Id) in own:
+                continue
+            if label == u"MURO" and _is_infill_wall(element):
                 continue
             if label == u"VIGA":
                 curve = getattr(getattr(element, "Location", None), "Curve", None)
